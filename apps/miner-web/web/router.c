@@ -129,8 +129,17 @@ static int host_allowed(const char *host)
     memcpy(name, host, n);
     name[n] = '\0';
     pthread_once(&g_hostname_once, hostname_read);
-    return inet_pton(AF_INET, name, addr) == 1 || !strcasecmp(name, "localhost") ||
-            (g_hostname[0] && !strcasecmp(name, g_hostname));
+    if (inet_pton(AF_INET, name, addr) == 1 || !strcasecmp(name, "localhost"))
+        return 1;
+    if (g_hostname[0]) {
+        size_t hlen = strlen(g_hostname);
+        if (!strcasecmp(name, g_hostname))
+            return 1;
+        if (n == hlen + 6 && !strncasecmp(name, g_hostname, hlen) &&
+                !strcasecmp(name + hlen, ".local"))
+            return 1;
+    }
+    return 0;
 }
 
 static int same_authority(const char *url, const char *host)
