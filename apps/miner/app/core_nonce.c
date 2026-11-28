@@ -16,6 +16,7 @@
 #include "avalon_gen.h"
 #include "driver_avalon.h"
 #include "fault_report.h"
+#include "hex.h"
 #include "work.h"
 
 #include <stdio.h>
@@ -37,6 +38,9 @@ typedef struct {
     double    share_diff;
     uint32_t  h32;         /* top 32 bits of the share hash */
     char      submit[512]; /* mining.submit line */
+#ifdef HAVE_SV2
+    sv2_submit_req sv2_req; /* SubmitSharesExtended payload */
+#endif
 } nonce_attempt;
 
 static int      g_sub_w; /* next write index into g_sub */
@@ -44,6 +48,9 @@ static uint32_t g_pump_circles;
 
 static mc_share_result try_nonce(const job_tmpl *t, const char *sdiff, uint32_t n2,
         uint32_t true_nonce, uint32_t true_version, uint8_t ntime_off, char *submit_out, size_t cap,
+#ifdef HAVE_SV2
+        sv2_submit_req *sv2_out,
+#endif
         double *out_sdiff, uint32_t *out_h32)
 {
     char xn2s[132], nonce_hex[9], ntime_hex[9], vbits_hex[9];
@@ -75,7 +82,15 @@ static mc_share_result try_nonce(const job_tmpl *t, const char *sdiff, uint32_t 
             job_mask);
     mc_header_hash(hdr, h_be);
 
-    if (!mc_meets_target_hash(h_be, sdiff)) {
+    int meets;
+#ifdef HAVE_SV2
+    if (t->is_sv2)
+        meets = memcmp(h_be, t->sv2_target_be, 32) <= 0;
+    else
+#endif
+        meets = mc_meets_target_hash(h_be, sdiff);
+
+    if (!meets) {
         if (mc_meets_target_hash(h_be, "1")) {
             if (out_sdiff)
                 *out_sdiff = mc_share_diff_hash(h_be);
@@ -89,6 +104,30 @@ static mc_share_result try_nonce(const job_tmpl *t, const char *sdiff, uint32_t 
         *out_sdiff = mc_share_diff_hash(h_be);
     if (out_h32)
         *out_h32 = mc_share_hash_h32(h_be);
+#ifdef HAVE_SV2
+    if (t->is_sv2) {
+        if (mc_dedup_check(&g_stratum.pipe->dedup, t->job_id, xn2s, ntime_hex, nonce_hex, vbits)) {
+            g_stratum.pipe->dups++;
+            return MC_SHARE_DUP;
+        }
+        if (sv2_out) {
+            memset(sv2_out, 0, sizeof *sv2_out);
+            int xnlen = hex_decode_str(sv2_out->extranonce, sizeof sv2_out->extranonce, xn2s);
+            if (xnlen <= 0 || xnlen != t->xnonce2_size)
+                return MC_SHARE_BAD;
+            uint32_t base_ver       = (uint32_t)strtoul(t->version, NULL, 16);
+            sv2_out->job_id         = t->sv2_job_id;
+            sv2_out->nonce          = true_nonce;
+            sv2_out->ntime          = base_ntime + ntime_off;
+            sv2_out->version        = (base_ver & ~job_mask) | (true_version & job_mask);
+            sv2_out->extranonce_len = (uint16_t)xnlen;
+            sv2_out->diff           = t->sv2_diff > 0.0 ? t->sv2_diff : atof(sdiff);
+            if (!(sv2_out->diff > 0.0))
+                sv2_out->diff = 1.0;
+        }
+        return MC_SHARE_SUBMIT;
+    }
+#endif
     mc_pipeline_set_job(g_stratum.pipe, t->job_id, g_user);
     return mc_pipeline_on_nonce(g_stratum.pipe, xn2s, ntime_hex, nonce_hex, vbits, submit_out, cap);
 }
@@ -139,7 +178,11 @@ static mc_share_result nonce_repair_same_job(const avalon_nonce_out *no, const c
     uint32_t cn2 = no->nonce2 - laplen;
     a->tries++;
     mc_share_result rk = try_nonce(a->t, sdiff, cn2, a->nonce, a->version, no->ntime, a->submit,
-            sizeof a->submit, &a->share_diff, &a->h32);
+            sizeof a->submit,
+#ifdef HAVE_SV2
+            &a->sv2_req,
+#endif
+            &a->share_diff, &a->h32);
     if (rk == MC_SHARE_DUP)
         return MC_SHARE_DUP;
     if (rk != MC_SHARE_SUBMIT && rk != MC_SHARE_ABOVE_TARGET)
@@ -162,7 +205,11 @@ static mc_share_result nonce_repair_prev_job(const avalon_nonce_out *no, uint32_
     uint32_t cn2 = no->last_job_nonce2 + 1u + no->nonce2 - laplen;
     a->tries++;
     mc_share_result rk = try_nonce(prev, prev->diff, cn2, a->nonce, a->version, no->ntime,
-            a->submit, sizeof a->submit, &a->share_diff, &a->h32);
+            a->submit, sizeof a->submit,
+#ifdef HAVE_SV2
+            &a->sv2_req,
+#endif
+            &a->share_diff, &a->h32);
     if (rk == MC_SHARE_DUP)
         return MC_SHARE_DUP;
     if (rk != MC_SHARE_SUBMIT && rk != MC_SHARE_ABOVE_TARGET)
@@ -184,7 +231,11 @@ static mc_share_result nonce_resolve(const avalon_nonce_out *no, job_tmpl *t, co
     a->share_diff     = 0;
     a->h32            = 0;
     mc_share_result r = try_nonce(t, sdiff, no->nonce2, a->nonce, a->version, no->ntime, a->submit,
-            sizeof a->submit, &a->share_diff, &a->h32);
+            sizeof a->submit,
+#ifdef HAVE_SV2
+            &a->sv2_req,
+#endif
+            &a->share_diff, &a->h32);
     if (r != MC_SHARE_BAD)
         return r;
     uint32_t laplen = nonce_lap_len(no->miner_id);
@@ -219,10 +270,10 @@ static void nonce_credit_ok(const avalon_nonce_out *no, const nonce_attempt *a, 
 }
 
 static void submit_rec_add_locked(const avalon_nonce_out *no, const nonce_attempt *a,
-        const char *sdiff)
+        const char *sdiff, int id)
 {
     int w          = g_sub_w++ % SUBMIT_LOG;
-    g_sub[w].id    = g_stratum.pipe->sv1.next_id - 1;
+    g_sub[w].id    = id;
     g_sub[w].seq   = a->t->seq;
     g_sub[w].n2    = a->n2;
     g_sub[w].nonce = a->nonce;
@@ -237,6 +288,40 @@ static void submit_rec_add_locked(const avalon_nonce_out *no, const nonce_attemp
 static void nonce_submit(const avalon_nonce_out *no, const nonce_attempt *a, int pj,
         const char *sdiff)
 {
+#ifdef HAVE_SV2
+    if (a->t->is_sv2) {
+        sv2_transport *sv2_t = g_stratum.sv2_t;
+        uint32_t       seq   = a->t->seq;
+        uint32_t       sid   = 0;
+        char           job_id[sizeof a->t->job_id], jdiff[32];
+        snprintf(job_id, sizeof job_id, "%s", a->t->job_id);
+        snprintf(jdiff, sizeof jdiff, "%s", sdiff);
+
+        int serr = sv2_t ? sv2_net_queue_submit(sv2_t, &a->sv2_req, &sid) : -1;
+
+        pthread_mutex_lock(&g_stats_lock);
+        submit_rec_add_locked(no, a, sdiff, (int)sid);
+        if (a->repaired)
+            g_nst.hit_repaired++;
+        else
+            g_nst.hit_direct++;
+        if (serr == 0 && !g_ping.inflight) {
+            g_ping.sent_ms  = now_ms();
+            g_ping.inflight = 1;
+        }
+        if (pj >= 0 && pj < POOL_VALID_NUM && serr != 0)
+            g_pool_st[pj].rfail++;
+        pthread_mutex_unlock(&g_stats_lock);
+
+        osif_log(OSIF_LOG_DBG,
+                "Submitting SV2 share seq=%u job=%s diff=%s ntime_roll=%u "
+                "(nonce HIT job=%u n2=%u nonce=%08x asic=%u/%u repaired=%u%s)%s",
+                sid, job_id, jdiff, no->ntime, seq, a->n2, a->nonce, no->miner_id, no->asic_id,
+                a->repaired, a->repaired ? ", nonce2 reconstructed" : "",
+                serr ? " — QUEUE FAILED" : "");
+        return;
+    }
+#endif
     stratum_transport *t   = g_stratum.t;
     uint32_t           seq = a->t->seq;
     int                id  = g_stratum.pipe->sv1.next_id - 1;
@@ -246,7 +331,7 @@ static void nonce_submit(const avalon_nonce_out *no, const nonce_attempt *a, int
     sv1_inflight_set_diff(id, atof(sdiff));
 
     pthread_mutex_lock(&g_stats_lock);
-    submit_rec_add_locked(no, a, sdiff);
+    submit_rec_add_locked(no, a, sdiff, id);
     if (a->repaired)
         g_nst.hit_repaired++;
     else
@@ -354,7 +439,7 @@ static void nonce_aging(void)
 
 static void nonce_miss(const avalon_nonce_out *no, const job_tmpl *t)
 {
-    int nosession  = (g_stratum.t == NULL);
+    int nosession  = !core_stratum_connected(&g_stratum);
     int impossible = !nosession && no->job_id > g_job_seq;
     /* clang-format off */
     nonce_charge_hw(no,
@@ -381,7 +466,7 @@ static void on_asic_nonce(const avalon_nonce_out *no)
     pthread_mutex_lock(&g_stratum.lock);
     job_tmpl *t       = &g_ring[no->job_id % JOB_RING];
     int       matched = t->seq != 0 && t->seq == no->job_id;
-    if (g_stratum.pipe && g_stratum.t && matched && no->job_id > g_dead_seq)
+    if (g_stratum.pipe && core_stratum_connected(&g_stratum) && matched && no->job_id > g_dead_seq)
         nonce_live_job(no, t);
     else if (matched)
         nonce_retired(no);
@@ -438,7 +523,12 @@ void send_asic_template(const job_tmpl *t)
     tp.seq          = t->seq;
     tp.n2_base      = 0;
     tp.xnonce2_size = t->xnonce2_size;
-    mc_asic_target(t->diff, &tp.target_h, &tp.target_l);
+    const char *asic_diff = t->diff;
+#ifdef HAVE_SV2
+    if (t->is_sv2 && t->sv2_diff > 0.0 && t->sv2_diff < 1.0)
+        asic_diff = "1";
+#endif
+    mc_asic_target(asic_diff, &tp.target_h, &tp.target_l);
     memcpy(tp.version, t->version, sizeof tp.version);
     memcpy(tp.prevhash, t->prevhash, sizeof tp.prevhash);
     memcpy(tp.ntime, t->ntime, sizeof tp.ntime);

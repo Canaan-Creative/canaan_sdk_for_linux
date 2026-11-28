@@ -84,6 +84,8 @@ const char *stratum_end_str(int reason)
         return "send failed";
     case STRATUM_END_REFUSED:
         return "pool did not complete the handshake";
+    case STRATUM_END_CLOCK_UNSYNCED:
+        return "system clock not synchronized for SV2 certificate check";
     default:
         return "unknown";
     }
@@ -156,24 +158,131 @@ int stratum_run(sv1_client *c, stratum_transport *t, const char *user, const cha
     }
 }
 
+static int is_b58_str(const char *s, size_t n)
+{
+    static const char b58[] = "123456789ABCDEFGHJKLMNPQRSTUVWXYZabcdefghijkmnopqrstuvwxyz";
+    if (n < 40 || n >= STRATUM_AUTH_MAX)
+        return 0;
+    for (size_t i = 0; i < n; i++)
+        if (!strchr(b58, s[i]))
+            return 0;
+    return 1;
+}
+
+static int parse_port_str(const char *p, size_t len, int *port)
+{
+    if (len == 0 || len > 5)
+        return -1;
+    int v = 0;
+    for (size_t i = 0; i < len; i++) {
+        if (p[i] < '0' || p[i] > '9')
+            return -1;
+        v = v * 10 + (p[i] - '0');
+    }
+    if (v <= 0 || v > 65535)
+        return -1;
+    *port = v;
+    return 0;
+}
+
+int stratum_parse_url_ex(const char *url, stratum_url_t *out)
+{
+    if (!url || !*url || !out)
+        return -1;
+    memset(out, 0, sizeof *out);
+
+    for (const char *c = url; *c; c++)
+        if ((unsigned char)*c <= 0x20 || (unsigned char)*c == 0x7f)
+            return -1;
+
+    const char *p            = url;
+    const char *sep          = strstr(url, "://");
+    int         explicit_sv2 = 0;
+    if (sep) {
+        size_t slen = (size_t)(sep - url);
+        if (slen == 11 && strncmp(url, "stratum+tcp", 11) == 0) {
+            explicit_sv2 = 0;
+        } else if (slen == 12 && strncmp(url, "stratum2+tcp", 12) == 0) {
+            explicit_sv2 = 1;
+        } else {
+            return -1;
+        }
+        p = sep + 3;
+    }
+
+    const char *end   = p + strlen(p);
+    const char *slash = memchr(p, '/', (size_t)(end - p));
+    if (!explicit_sv2 && !slash) {
+        const char *hash = strchr(p, '#');
+        if (hash) {
+            out->xnsub = !strcmp(hash, "#xnsub");
+            end        = hash;
+        }
+    }
+
+    const char *auth_end;
+    if (explicit_sv2 || slash) {
+        if (!slash)
+            return -1;
+        const char *key  = slash + 1;
+        size_t      klen = (size_t)(end - key);
+        if (!is_b58_str(key, klen))
+            return -1;
+        out->proto = STRATUM_PROTO_V2;
+        memcpy(out->authority_b58, key, klen);
+        out->authority_b58[klen] = '\0';
+        auth_end                 = slash;
+    } else {
+        out->proto = STRATUM_PROTO_V1;
+        auth_end   = end;
+    }
+
+    const char *host_beg;
+    size_t      hlen;
+    const char *port_beg;
+    if (p < auth_end && *p == '[') {
+        const char *rb = memchr(p + 1, ']', (size_t)(auth_end - (p + 1)));
+        if (!rb || rb == p + 1 || rb + 1 >= auth_end || rb[1] != ':')
+            return -1;
+        host_beg = p + 1;
+        hlen     = (size_t)(rb - host_beg);
+        port_beg = rb + 2;
+    } else {
+        const char *colon = NULL;
+        for (const char *c = p; c < auth_end; c++)
+            if (*c == ':')
+                colon = c;
+        if (!colon || colon == p)
+            return -1;
+        /* Unbracketed host may not contain an extra colon */
+        if (memchr(p, ':', (size_t)(colon - p)) != NULL)
+            return -1;
+        host_beg = p;
+        hlen     = (size_t)(colon - p);
+        port_beg = colon + 1;
+    }
+
+    if (hlen == 0 || hlen >= sizeof out->host)
+        return -1;
+    memcpy(out->host, host_beg, hlen);
+    out->host[hlen] = '\0';
+
+    if (parse_port_str(port_beg, (size_t)(auth_end - port_beg), &out->port) != 0)
+        return -1;
+    return 0;
+}
+
 int stratum_parse_url(const char *url, char *host, size_t host_cap, int *port)
 {
-    if (!url || !host || !port)
+    stratum_url_t u;
+    if (!url || !host || !port || host_cap == 0)
         return -1;
-    const char *p     = strstr(url, "://");
-    p                 = p ? p + 3 : url;
-    const char *colon = strrchr(p, ':');
-    if (!colon || colon == p)
+    if (stratum_parse_url_ex(url, &u) != 0)
         return -1;
-    size_t hlen = (size_t)(colon - p);
-    if (hlen >= host_cap)
+    if (strlen(u.host) >= host_cap)
         return -1;
-    memcpy(host, p, hlen);
-    host[hlen] = '\0';
-    int pt     = atoi(colon + 1);
-    if (pt <= 0 || pt > 65535)
-        return -1;
-    *port = pt;
+    strcpy(host, u.host);
+    *port = u.port;
     return 0;
 }
 
@@ -318,8 +427,12 @@ static int connect_bounded(int fd, const struct sockaddr *sa, socklen_t slen, in
     return rc;
 }
 
-int stratum_tcp_connect(stratum_transport *t, const char *host, int port)
+int stratum_tcp_connect_fd(const char *host, int port, int *fd_out)
 {
+    if (!host || !*host || port <= 0 || port > 65535 || !fd_out)
+        return STRATUM_CONNECT_ERR;
+    *fd_out = -1;
+
     char portstr[8];
     snprintf(portstr, sizeof portstr, "%d", port);
 
@@ -363,6 +476,17 @@ int stratum_tcp_connect(stratum_transport *t, const char *host, int port)
     setsockopt(fd, SOL_SOCKET, SO_RCVTIMEO, &rto, sizeof rto);
     setsockopt(fd, SOL_SOCKET, SO_SNDTIMEO, &sto, sizeof sto);
     setsockopt(fd, SOL_SOCKET, SO_KEEPALIVE, &ka, sizeof ka);
+
+    *fd_out = fd;
+    return STRATUM_CONNECT_OK;
+}
+
+int stratum_tcp_connect(stratum_transport *t, const char *host, int port)
+{
+    int fd = -1;
+    int rc = stratum_tcp_connect_fd(host, port, &fd);
+    if (rc != STRATUM_CONNECT_OK)
+        return rc;
 
     tcp_io *io = calloc(1, sizeof *io);
     if (!io) {

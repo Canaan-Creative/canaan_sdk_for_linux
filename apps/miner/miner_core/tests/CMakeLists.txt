@@ -137,6 +137,46 @@ target_compile_definitions(test_stratum_net PRIVATE STRATUM_FIXTURES_DIR="${FIXT
 target_link_libraries(test_stratum_net PRIVATE pthread)
 add_test(NAME stratum_net COMMAND test_stratum_net)
 
+option(ENABLE_SV2 "Build Stratum V2 tests against sv2-ffi" OFF)
+set(SV2_FFI_PREFIX "" CACHE PATH "Prefix containing include/sv2_ffi.h and lib/libsv2_ffi.a")
+set(SV2_TU_LINK_SRC "")
+if(ENABLE_SV2)
+    if(SV2_FFI_PREFIX)
+        find_path(SV2_FFI_INCLUDE_DIR sv2_ffi.h
+            PATHS "${SV2_FFI_PREFIX}/include" NO_DEFAULT_PATH NO_CMAKE_FIND_ROOT_PATH)
+        find_library(SV2_FFI_LIBRARY sv2_ffi
+            PATHS "${SV2_FFI_PREFIX}/lib" NO_DEFAULT_PATH NO_CMAKE_FIND_ROOT_PATH)
+        if(NOT SV2_FFI_INCLUDE_DIR OR NOT SV2_FFI_LIBRARY)
+            message(FATAL_ERROR "ENABLE_SV2: sv2_ffi not found under SV2_FFI_PREFIX=${SV2_FFI_PREFIX}")
+        endif()
+        include_directories("${SV2_FFI_INCLUDE_DIR}")
+        if(APPLE)
+            link_libraries("${SV2_FFI_LIBRARY}" m iconv)
+        else()
+            link_libraries("${SV2_FFI_LIBRARY}" m dl)
+        endif()
+    else()
+        find_package(PkgConfig REQUIRED)
+        pkg_check_modules(SV2_FFI REQUIRED IMPORTED_TARGET sv2_ffi)
+        link_libraries(PkgConfig::SV2_FFI)
+    endif()
+    add_compile_definitions(HAVE_SV2=1)
+    set(SV2_TU_LINK_SRC ${STRATUM_DIR}/sv2.c ${STRATUM_DIR}/sv2_net.c)
+
+    add_executable(test_sv2 test_sv2.c
+        ${STRATUM_DIR}/sv2.c ${STRATUM_DIR}/sv2_net.c
+        ${STRATUM_DIR}/stratum_net.c ${STRATUM_DIR}/sv1.c
+        ${CORE_DIR}/work.c ${CORE_DIR}/avalon_gen.c
+        ${CORE_DIR}/../common/sha/sha256.c ${JSON_DIR}/jread.c)
+    add_dependencies(test_sv2 gen_boardconf_nano3s)
+    target_include_directories(test_sv2 PRIVATE
+        ${CORE_DIR} ${STRATUM_DIR} ${JSON_DIR} ${CORE_DIR}/../common/sha
+        ${CORE_DIR}/../osif ${CORE_DIR}/../hal ${CORE_DIR}/../hal/asic/a3197s
+        ${GEN_DIR})
+    target_link_libraries(test_sv2 PRIVATE pthread m)
+    add_test(NAME sv2 COMMAND test_sv2)
+endif()
+
 add_executable(test_driver_avalon test_driver_avalon.c ${CORE_DIR}/driver_avalon.c
     ${CORE_DIR}/avalon_gen.c ${CORE_DIR}/work.c ${CORE_DIR}/../common/sha/sha256.c)
 target_include_directories(test_driver_avalon PRIVATE
@@ -334,7 +374,7 @@ endforeach()
 # target because test_core_reconnect stubs it.
 set(CORE_MINER_TU_LINK_SRC
     ${CORE_DIR}/work.c ${CORE_DIR}/share.c ${CORE_DIR}/pipeline.c ${CORE_DIR}/avalon_gen.c
-    ${STRATUM_DIR}/sv1.c ${POOL_DIR}/pool.c ${POOL_DIR}/pool_config.c
+    ${STRATUM_DIR}/sv1.c ${SV2_TU_LINK_SRC} ${POOL_DIR}/pool.c ${POOL_DIR}/pool_config.c
     ${API_DIR}/mc_api_server.c ${API_DIR}/mc_api_cmds.c ${API_DIR}/mc_api_cmds_json.c
     ${API_DIR}/mc_api_cmds_text.c ${API_DIR}/mc_api_estats.c ${API_DIR}/mc_api_lcd.c
     ${API_DIR}/mc_api_identity.c ${CORE_DIR}/../hal/platform/linux/net_hwaddr.c

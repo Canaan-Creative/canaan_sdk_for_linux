@@ -53,12 +53,13 @@ typedef struct {
 
 /* Why a session ended: 0 = EOF, 1 = stopped by the caller, < 0 = failure. */
 enum {
-    STRATUM_END_EOF     = 0,  /* pool closed the session (clean FIN)        */
-    STRATUM_END_STOPPED = 1,  /* on_event asked the loop to stop            */
-    STRATUM_END_ERROR   = -1, /* transport error (not a timeout)            */
-    STRATUM_END_TIMEOUT = -2, /* no usable line within the recv timeout     */
-    STRATUM_END_SEND    = -3, /* an outbound line failed to send            */
-    STRATUM_END_REFUSED = -4, /* pool refused or garbled the handshake      */
+    STRATUM_END_EOF            = 0,  /* pool closed the session (clean FIN)        */
+    STRATUM_END_STOPPED        = 1,  /* on_event asked the loop to stop            */
+    STRATUM_END_ERROR          = -1, /* transport error (not a timeout)            */
+    STRATUM_END_TIMEOUT        = -2, /* no usable line within the recv timeout     */
+    STRATUM_END_SEND           = -3, /* an outbound line failed to send            */
+    STRATUM_END_REFUSED        = -4, /* pool refused or garbled the handshake      */
+    STRATUM_END_CLOCK_UNSYNCED = -5, /* system clock not yet synced for SV2 cert   */
 };
 
 enum {
@@ -67,6 +68,22 @@ enum {
     STRATUM_CONNECT_RESOLVE = -2, /* host name not resolved */
     STRATUM_CONNECT_TIMEOUT = -3,
 };
+
+typedef enum {
+    STRATUM_PROTO_V1 = 1, /* stratum+tcp://host:port or bare host:port */
+    STRATUM_PROTO_V2 = 2, /* [stratum2+tcp://|stratum+tcp://]host:port/<base58_authority_pubkey> */
+} stratum_proto_t;
+
+#define STRATUM_HOST_MAX 257 /* host buffer including NUL */
+#define STRATUM_AUTH_MAX 64  /* base58check SV2 authority pubkey buffer including NUL */
+
+typedef struct {
+    stratum_proto_t proto;
+    char            host[STRATUM_HOST_MAX];
+    int             port;
+    int             xnsub; /* 1 if SV1 URL carries #xnsub */
+    char            authority_b58[STRATUM_AUTH_MAX];
+} stratum_url_t;
 
 /* Line trace hook; tx is 1 for a sent line, 0 for a received one. */
 typedef void (*stratum_trace_fn)(int tx, const char *line);
@@ -80,7 +97,9 @@ void        stratum_set_trace(stratum_trace_fn fn);
 void        stratum_trace_line(int tx, const char *line);
 int         stratum_run(sv1_client *c, stratum_transport *t, const char *user, const char *pass,
                 const char *user_agent, stratum_on_event on_event, void *ctx);
+int         stratum_parse_url_ex(const char *url, stratum_url_t *out);
 int         stratum_parse_url(const char *url, char *host, size_t host_cap, int *port);
+int         stratum_tcp_connect_fd(const char *host, int port, int *fd_out);
 int         stratum_tcp_connect(stratum_transport *t, const char *host, int port);
 void        stratum_tcp_close(stratum_transport *t);
 void        stratum_tcp_shutdown(stratum_transport *t);

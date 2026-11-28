@@ -24,6 +24,7 @@
 
 #include <stdio.h>
 #include <string.h>
+#include <unistd.h>
 
 /* url: pool URL; user: pool worker name; nth: running pools before it with the same
  * url and user, count; dups: running pools with its url and user, count; pass: pool
@@ -144,13 +145,18 @@ int pool_outranked(int idx)
 static void pool_kick_if_outranked(void)
 {
     pthread_mutex_lock(&g_stratum.lock);
-    if (g_stratum.t) {
+    if (core_stratum_connected(&g_stratum)) {
         pthread_mutex_lock(&g_pools_lock);
         int active = g_pool_active;
         pthread_mutex_unlock(&g_pools_lock);
         if (pool_outranked(active)) {
             g_stratum.user_drop = 1;
-            stratum_tcp_shutdown(g_stratum.t);
+            if (g_stratum.t)
+                stratum_tcp_shutdown(g_stratum.t);
+#ifdef HAVE_SV2
+            if (g_stratum.sv2_t)
+                sv2_net_stop(g_stratum.sv2_t);
+#endif
         }
     }
     pthread_mutex_unlock(&g_stratum.lock);
@@ -165,17 +171,70 @@ static int probe_event(void *ctx, sv1_client *c, const sv1_event *ev)
     return 1;
 }
 
+#ifdef HAVE_SV2
+static int sv2_probe_event(void *ctx, sv2_client *c, const sv2_event *ev)
+{
+    (void)c;
+    if (ev->type != SV2_EV_JOB)
+        return 0;
+    *(int *)ctx = 1;
+    return 1;
+}
+
+static int pool_probe_sv2(const struct core_pool_pub *p, const stratum_url_t *u)
+{
+    if (time(NULL) < (time_t)SV2_WALL_MIN)
+        return 0;
+    int fd = -1;
+    if (stratum_tcp_connect_fd(u->host, u->port, &fd) != STRATUM_CONNECT_OK)
+        return 0;
+    sv2_transport sv2_t;
+    if (sv2_transport_init(&sv2_t, fd) != 0) {
+        close(fd);
+        return 0;
+    }
+    sv2_t.handshake_timeout_ms = 10000;
+    sv2_t.recv_timeout_ms      = 15000;
+    sv2_client sv2;
+    sv2_init(&sv2);
+    sv2.no_vroll        = 1;
+    sv2_session_cfg cfg = {
+        .url                 = u,
+        .user                = p->user,
+        .nominal_hash_rate   = 6.0e12f,
+        .min_extranonce_size = SV2_MIN_EXTRANONCE_SIZE,
+        .vendor              = "Canaan",
+        .hardware_version    = PROD_NAME,
+        .firmware            = CORE_MINER_SEMVER,
+        .device_id           = "",
+    };
+    int up        = 0;
+    g_trace_quiet = 1;
+    sv2_run(&sv2, &sv2_t, &cfg, sv2_probe_event, &up);
+    g_trace_quiet = 0;
+    sv2_free(&sv2);
+    sv2_transport_close(&sv2_t);
+    return up;
+}
+#endif
+
 static int pool_probe(const struct core_pool_pub *p)
 {
-    char              url[POOL_URL_MAX], host[POOL_URL_MAX];
-    int               port, up = 0;
+    stratum_url_t     u;
+    int               up = 0;
     stratum_transport t;
     sv1_client        sv1;
 
-    snprintf(url, sizeof url, "%s", p->url);
-    url[strcspn(url, "#")] = '\0';
-    if (stratum_parse_url(url, host, sizeof host, &port) != 0 ||
-            stratum_tcp_connect(&t, host, port) != STRATUM_CONNECT_OK)
+    if (stratum_parse_url_ex(p->url, &u) != 0)
+        return 0;
+    if (u.proto == STRATUM_PROTO_V2) {
+#ifdef HAVE_SV2
+        return pool_probe_sv2(p, &u);
+#else
+        return 0;
+#endif
+    }
+    if (stratum_tcp_connect(&t, u.host, u.port) != STRATUM_CONNECT_OK)
         return 0;
     sv1_init(&sv1);
     g_trace_quiet = 1;

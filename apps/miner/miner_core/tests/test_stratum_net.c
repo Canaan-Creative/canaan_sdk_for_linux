@@ -469,12 +469,73 @@ static void load_conn0_rx(const char *path)
 
 int main(void)
 {
-    char host[128];
-    int  port = 0;
+    char          host[128];
+    int           port = 0;
+    stratum_url_t u;
     assert(stratum_parse_url("stratum+tcp://btc.f2pool.com:3333", host, sizeof host, &port) == 0);
     assert(!strcmp(host, "btc.f2pool.com") && port == 3333);
     assert(stratum_parse_url("h:1", host, sizeof host, &port) == 0 && port == 1);
     assert(stratum_parse_url("noport", host, sizeof host, &port) == -1);
+
+    /* Local / .local / IPv6 bare URLs */
+    assert(stratum_parse_url_ex("umbrel.local:2018", &u) == 0 && u.proto == STRATUM_PROTO_V1 &&
+            !strcmp(u.host, "umbrel.local") && u.port == 2018 && u.xnsub == 0 &&
+            u.authority_b58[0] == '\0');
+    assert(stratum_parse_url_ex("stratum+tcp://umbrel.local:2018#xnsub", &u) == 0 &&
+            u.proto == STRATUM_PROTO_V1 && !strcmp(u.host, "umbrel.local") && u.port == 2018 &&
+            u.xnsub == 1);
+    assert(stratum_parse_url_ex("192.168.1.50:3333", &u) == 0 && u.proto == STRATUM_PROTO_V1 &&
+            !strcmp(u.host, "192.168.1.50") && u.port == 3333);
+    assert(stratum_parse_url_ex("[::1]:3333", &u) == 0 && u.proto == STRATUM_PROTO_V1 &&
+            !strcmp(u.host, "::1") && u.port == 3333);
+
+    /* Spec SV2 URLs */
+    assert(stratum_parse_url_ex("stratum2+tcp://thepool.com:34254/"
+                                "9bXiEd8boQVhq7WddEcERUL5tyyJVFYdU8th3HfbNXK3Yw6GRXh",
+                   &u) == 0 &&
+            u.proto == STRATUM_PROTO_V2 && !strcmp(u.host, "thepool.com") && u.port == 34254 &&
+            !strcmp(u.authority_b58, "9bXiEd8boQVhq7WddEcERUL5tyyJVFYdU8th3HfbNXK3Yw6GRXh"));
+    assert(stratum_parse_url_ex("stratum2+tcp://umbrel.local:34254/"
+                                "9bXiEd8boQVhq7WddEcERUL5tyyJVFYdU8th3HfbNXK3Yw6GRXh",
+                   &u) == 0 &&
+            u.proto == STRATUM_PROTO_V2 && !strcmp(u.host, "umbrel.local") && u.port == 34254);
+    assert(stratum_parse_url_ex("stratum2+tcp://[::1]:34254/"
+                                "9bXiEd8boQVhq7WddEcERUL5tyyJVFYdU8th3HfbNXK3Yw6GRXh",
+                   &u) == 0 &&
+            u.proto == STRATUM_PROTO_V2 && !strcmp(u.host, "::1") && u.port == 34254);
+
+    /* Relaxed SV2 URLs: bare host:port/<key> and stratum+tcp://host:port/<key> */
+    assert(stratum_parse_url_ex("stratum.ckpool.org:3336/"
+                                "9anrRNhBh7869XtNnFcCuGBRZP51E635qGbu457J5kHdszhfRc3",
+                   &u) == 0 &&
+            u.proto == STRATUM_PROTO_V2 && !strcmp(u.host, "stratum.ckpool.org") &&
+            u.port == 3336 &&
+            !strcmp(u.authority_b58, "9anrRNhBh7869XtNnFcCuGBRZP51E635qGbu457J5kHdszhfRc3"));
+    assert(stratum_parse_url_ex("stratum+tcp://stratum.ckpool.org:3336/"
+                                "9anrRNhBh7869XtNnFcCuGBRZP51E635qGbu457J5kHdszhfRc3",
+                   &u) == 0 &&
+            u.proto == STRATUM_PROTO_V2 && !strcmp(u.host, "stratum.ckpool.org") &&
+            u.port == 3336 &&
+            !strcmp(u.authority_b58, "9anrRNhBh7869XtNnFcCuGBRZP51E635qGbu457J5kHdszhfRc3"));
+    assert(stratum_parse_url_ex("umbrel.local:34254/"
+                                "9bXiEd8boQVhq7WddEcERUL5tyyJVFYdU8th3HfbNXK3Yw6GRXh",
+                   &u) == 0 &&
+            u.proto == STRATUM_PROTO_V2 && !strcmp(u.host, "umbrel.local") && u.port == 34254);
+
+    /* Rejected schemes, missing/bad SV2 authority keys, invalid ports */
+    assert(stratum_parse_url_ex("stratum+tls://pool.com:3333", &u) == -1);
+    assert(stratum_parse_url_ex("stratum+ssl://pool.com:3333", &u) == -1);
+    assert(stratum_parse_url_ex("http://pool.com:3333", &u) == -1);
+    assert(stratum_parse_url_ex("stratum2+tcp://thepool.com:34254", &u) == -1);
+    assert(stratum_parse_url_ex("stratum2+tcp://thepool.com:34254/", &u) == -1);
+    assert(stratum_parse_url_ex("stratum2+tcp://thepool.com:34254/short", &u) == -1);
+    assert(stratum_parse_url_ex("stratum2+tcp://thepool.com:34254/"
+                                "0OIlEd8boQVhq7WddEcERUL5tyyJVFYdU8th3HfbNXK3Yw6GRXh",
+                   &u) == -1);
+    assert(stratum_parse_url_ex("umbrel.local:0", &u) == -1);
+    assert(stratum_parse_url_ex("umbrel.local:70000", &u) == -1);
+    assert(stratum_parse_url_ex("umbrel.local:3333abc", &u) == -1);
+    assert(stratum_parse_url_ex("stratum+tcp://umbrel.local:3333/extra", &u) == -1);
 
     {
         int st0             = 0;
