@@ -257,10 +257,25 @@
 
         .card-span .card-pool-content-title {
             width: 240px;
+            flex-shrink: 0;
+        }
+
+        .card-span .card-pool-worker-text {
+            flex: 1 1 auto;
+            min-width: 0;
         }
 
         .card-span .card-accepted-worker-title {
-            margin-left: 38%;
+            width: auto;
+            margin-left: 32px;
+            margin-right: 32px;
+            white-space: nowrap;
+        }
+
+        .card-span .card-accepted-worker-text {
+            flex-shrink: 0;
+            white-space: nowrap;
+            overflow-wrap: normal;
         }
 
         .card-span .card-pool-content-text {
@@ -268,6 +283,7 @@
             font-weight: 300;
             font-style: normal;
             color: #060000;
+            overflow-wrap: anywhere;
         }
 
         .card-head-icon {
@@ -517,16 +533,18 @@
         }
 
         @media (max-width: 1380px) {
-            .card-span .card-accepted-worker-title {
-                margin-left: 28%;
-            }
-
             .card-span .card-head-title {
                 width: 180px;
             }
 
             .card-span .card-pool-content-title {
                 width: 180px;
+            }
+
+            .card-span .card-accepted-worker-title {
+                width: auto;
+                margin-left: 24px;
+                margin-right: 24px;
             }
         }
     </style>
