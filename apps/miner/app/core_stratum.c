@@ -275,6 +275,8 @@ static void on_submit_result(core_session_ctx *ctx, const sv1_event *ev, int pa)
         g_diff_acc += d;
     else
         g_diff_rej += d;
+    int      solved = ev->submit_accepted && found >= 0 && sh.block;
+    uint32_t blocks = solved ? ++g_found_blocks : g_found_blocks;
     pthread_mutex_unlock(&g_stats_lock);
 
     if (lag > 0)
@@ -286,6 +288,9 @@ static void on_submit_result(core_session_ctx *ctx, const sv1_event *ev, int pa)
         diff_suffix(sh.sdiff, dd, sizeof dd);
     }
 
+    if (solved)
+        osif_log(OSIF_LOG_OP, "Found block: share %s Diff %s accepted by pool %d, %u found so far",
+                c_h32, dd, pa, blocks);
     if (!ev->submit_accepted)
         log_rejected(ev, &sh, found, c_h32, dd, live_diff, pa, &tally);
     else

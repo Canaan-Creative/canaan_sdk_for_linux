@@ -203,6 +203,7 @@ void api_snapshot(mc_api_stats *s, void *ctx)
             s->best_share = g_pool_st[i].best;
     s->diff_accepted = g_diff_acc;
     s->diff_rejected = g_diff_rej;
+    s->found_blocks  = g_found_blocks;
     s->diff1         = g_diff1;
     s->ping_ms       = g_ping.ms;
     s->memfree_kb    = memfree_kb;

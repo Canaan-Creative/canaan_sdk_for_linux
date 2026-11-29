@@ -33,11 +33,11 @@ size_t mc_api_lcd(const mc_api_stats *s, char *buf, size_t cap)
             "[{\"Elapsed\":%u,\"GHS av\":%.2f,\"GHS 5m\":%.2f,\"GHS 5s\":%.2f,"
             "\"Temperature\":%.2f,\"Last Share Difficulty\":%.8f,"
             "\"Last Share Time\":%u,\"Best Share\":%.0f,"
-            "\"Last Valid Work\":%u,\"Found Blocks\":0,"
+            "\"Last Valid Work\":%u,\"Found Blocks\":%u,"
             "\"Current Pool\":\"%s\",\"User\":\"%s\"}]",
             s->elapsed, s->mhs_av / 1000.0, s->mhs_5m / 1000.0, s->mhs_5s / 1000.0,
             (double)(s->telem.valid ? s->telem.temp_max : 0), lsd, lst, s->best_share,
-            s->last_valid_work, esc_url, esc_user);
+            s->last_valid_work, s->found_blocks, esc_url, esc_user);
     jwriter w;
     jw_init(&w, buf, cap);
     jw_obj_open(&w);
@@ -64,9 +64,9 @@ size_t mc_api_lcd_text(const mc_api_stats *s, char *buf, size_t cap)
             "LCD,Elapsed=%u,GHS av=%.2f,GHS 5m=%.2f,GHS 5s=%.2f,"
             "Temperature=%.2f,Last Share Difficulty=%.8f,"
             "Last Share Time=%u,Best Share=%.0f,"
-            "Last Valid Work=%u,Found Blocks=0,"
+            "Last Valid Work=%u,Found Blocks=%u,"
             "Current Pool=%s,User=%s|",
             s->when, AM_VER, s->elapsed, s->mhs_av / 1000.0, s->mhs_5m / 1000.0, s->mhs_5s / 1000.0,
             (double)(s->telem.valid ? s->telem.temp_max : 0), lsd, lst, s->best_share,
-            s->last_valid_work, safe_url, safe_user);
+            s->last_valid_work, s->found_blocks, safe_url, safe_user);
 }

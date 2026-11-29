@@ -285,6 +285,7 @@ static void reset_state(mc_pipeline *p)
     }
     memset(g_mw, 0, sizeof g_mw);
     g_diff_acc = g_diff_rej = 0;
+    g_found_blocks          = 0;
     g_stratum.pipe          = p;
     g_stratum.t             = &g_mock;
     g_stratum.have_job      = 0;
@@ -595,6 +596,48 @@ int main(void)
         snprintf(needle, sizeof needle, "Accepted %08x Diff %s/", g_sub[0].h32, sfx);
         CHECK(l && strstr(l, needle), "a joined accept names the share it answers (%s)", needle);
     }
+
+    CHECK(g_sub[0].block == 0 && g_found_blocks == 0 && !log_head("Found block"),
+            "an accepted share below the job's network difficulty (%.0f against %.3g) is "
+            "no block: flag %u, %u found",
+            g_sub[0].sdiff, mc_net_diff_from_nbits(f_nbits), g_sub[0].block, g_found_blocks);
+
+    reset_state(&pipe);
+    session_client(&rc);
+    id             = submit_one(&ctx, &pipe, d);
+    g_sub[0].block = 1;
+    snprintf(line, sizeof line, "{\"id\":%d,\"result\":true,\"error\":null}", id);
+    deliver_result(&ctx, &rc, line);
+    {
+        const char *l = log_head("Found block");
+        CHECK(g_found_blocks == 1,
+                "an accepted share whose record says it reached the network difficulty "
+                "counts one found block (%u)",
+                g_found_blocks);
+        snprintf(needle, sizeof needle, "share %08x ", g_sub[0].h32);
+        CHECK(l && strstr(l, needle) && strstr(l, "1 found so far"),
+                "...and is logged with the share it was (%s)", l ? l : "-");
+    }
+
+    reset_state(&pipe);
+    session_client(&rc);
+    id             = submit_one(&ctx, &pipe, d);
+    g_sub[0].block = 1;
+    snprintf(line, sizeof line, "{\"id\":%d,\"result\":null,\"error\":[21,\"Job not found\",null]}",
+            id);
+    deliver_result(&ctx, &rc, line);
+    CHECK(g_found_blocks == 0 && !log_head("Found block"),
+            "the same share REJECTED by the pool is not a found block (%u)", g_found_blocks);
+
+    reset_state(&pipe);
+    session_client(&rc);
+    id             = submit_one(&ctx, &pipe, d);
+    g_sub[0].block = 1;
+    snprintf(line, sizeof line, "{\"id\":%d,\"result\":true,\"error\":null}", id + 77);
+    deliver_result(&ctx, &rc, line);
+    CHECK(g_found_blocks == 0,
+            "an accept that matches no recorded share cannot be called a block (%u)",
+            g_found_blocks);
 
     CHECK(g_result_n > 0 && g_result_unlocked == 0,
             "every pool result is tallied with the session lock held "

@@ -873,6 +873,20 @@ int main(void)
                   "Current Pool=stratum+tcp://btc.f2pool.com:3333,User=poolworker.001|"),
             "lcd text wire form byte-identical for a metacharacter-free pool");
     {
+        mc_api_stats fb = fixed_stats();
+        fb.found_blocks = 3;
+        mc_api_lcd_text(&fb, buf, sizeof buf);
+        CHECK(strstr(buf, ",Found Blocks=3,"), "lcd text carries the found block count");
+        mc_api_summary_text(&fb, buf, sizeof buf);
+        CHECK(strstr(buf, ",Found Blocks=3,Getworks="),
+                "summary text carries the found block count, in cgminer's place");
+        mc_api_summary(&fb, buf, sizeof buf);
+        CHECK(strstr(buf, "\"Found Blocks\":3,\"Getworks\":"),
+                "summary JSON carries the found block count");
+        mc_api_lcd(&fb, buf, sizeof buf);
+        CHECK(strstr(buf, "\"Found Blocks\":3,"), "lcd JSON carries the found block count");
+    }
+    {
         mc_api_stats e = fixed_stats();
         e.pool[0].url  = "stratum+tcp://ho,st|x:3333";
         e.pool[0].user = "wor,ker|01";

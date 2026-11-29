@@ -705,6 +705,7 @@ static void zero_all_stats(void)
         mc_pipeline_zero_stats(g_stratum.pipe);
     pthread_mutex_lock(&g_stats_lock);
     g_diff_acc = g_diff_rej = g_diff1 = 0;
+    g_found_blocks                    = 0;
     memset(&g_nst, 0, sizeof g_nst);
     g_nst.disc_base = g_chip.nonce_discarded;
     memset(g_mw, 0, sizeof g_mw);

@@ -107,6 +107,7 @@ typedef struct {
     double      diff_accepted;                           /* accepted difficulty sum */
     double      diff_rejected;                           /* rejected difficulty sum */
     double      diff_stale;                              /* stale difficulty sum */
+    uint32_t    found_blocks;                            /* accepted shares that solved a block */
     double      best_share;
     uint32_t    last_valid_work; /* last valid work time, s */
     double      dev_elapsed;     /* device elapsed time, s */
