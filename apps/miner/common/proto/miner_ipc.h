@@ -257,6 +257,8 @@ typedef struct {
     char     model[MODEL_NAME_CAP];
     uint8_t  maxmode;            /* highest work mode */
     char     tz[MM_TZ_NAME_CAP]; /* timezone name, [syscfg] timezone */
+    uint16_t fan_target;         /* temperature the fan loop holds, degrees C */
+    uint8_t  fan_target_manual;  /* 1 set by fantarget, 0 the work mode's cali_temp */
 } mm_periph;
 
 #define ASIC_CORES_PER_CHIP 152 /* hashing cores per chip, count */

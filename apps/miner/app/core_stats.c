@@ -194,6 +194,8 @@ void api_snapshot(mc_api_stats *s, void *ctx)
 #endif
     s->max_pout          = g_periph.cali_max_pout;
     s->target_temp       = g_periph.valid ? g_periph.cali_temp : FAN_TARGET_TEMP;
+    s->fan_target_manual = g_periph.valid && g_periph.fan_target_manual;
+    s->fan_target        = g_periph.fan_target;
     s->cali_volt         = g_periph.cali_volt;
     s->cali_pll_start    = g_periph.cali_pll_start;
     s->cali_pll_interval = g_periph.cali_pll_interval;

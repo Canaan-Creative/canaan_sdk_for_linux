@@ -185,6 +185,7 @@ void mm_periph_push(void)
     mm_cfgwr_hwcfg_get(p.prod, sizeof p.prod, p.model, sizeof p.model);
     p.activation = (uint8_t)mm_cfgwr_activation_get();
     mm_tz_get(p.tz, sizeof p.tz);
+    mm_fan_target_get(&p.fan_target, &p.fan_target_manual);
 #ifdef SUPPORT_BLE
     {
         char ssid[WIFI_SSID_LEN_MAX] = { 0 };

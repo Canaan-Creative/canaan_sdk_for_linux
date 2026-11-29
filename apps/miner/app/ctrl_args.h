@@ -37,6 +37,7 @@ int  ctrl_parse_ledmode(const char *args, uint8_t *mode);
 int  ctrl_parse_ledset(const char *args, uint8_t *effect, uint8_t *bright, uint32_t *temper,
          uint32_t *rgb);
 int  ctrl_parse_nightlamp(const char *args, uint8_t *mode, uint32_t *duration_s);
+int  ctrl_parse_fantarget(const char *args, uint8_t *manual, uint16_t *temp);
 int  ctrl_parse_ip(const char *args, ctrl_ip_t *out);
 int  ctrl_ipv4_parse(const char *s, uint32_t *out);
 void ctrl_ipv4_fmt(uint32_t v, char *out, size_t cap);

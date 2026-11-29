@@ -44,6 +44,7 @@
 #define CTRL_FWD_NIGHTLAMP    led_setter
 #define CTRL_FWD_FILTER_CLEAN filterclean_setter
 #define CTRL_FWD_LCD          lcd_setter
+#define CTRL_FWD_FANTARGET    fantarget_setter
 
 /* Register an mm_miner ascset setting */
 #define REG_FWD(e, name, payload, cap) \
@@ -607,6 +608,48 @@ static mc_set_result lcd_setter(uint16_t op, const char *args, const mc_api_stat
     return MC_SET_INFO;
 }
 
+static mc_set_result fantarget_setter(uint16_t op, const char *args, const mc_api_stats *s,
+        char *msg, size_t msgcap, void *ctx)
+{
+    uint8_t  manual = 0;
+    uint16_t temp   = 0;
+
+    (void)ctx;
+    if (is_get(args) && s) {
+        snprintf(msg, msgcap, "fantarget %d %s", mc_api_fan_target(s),
+                s->fan_target_manual ? "manual" : "auto");
+        return MC_SET_INFO;
+    }
+    if (!args || !*args) {
+        snprintf(msg, msgcap, "missing fantarget setting");
+        return MC_SET_ERR_ARG;
+    }
+    if (ctrl_parse_fantarget(args, &manual, &temp) != 0) {
+        char shown[MC_API_ARGS_LOG_CAP];
+        osif_log(OSIF_LOG_WARN, "ascset fantarget refused, raw args \"%s\"",
+                mc_api_args_redact(args, shown, sizeof shown));
+        snprintf(msg, msgcap, "invalid fantarget setting");
+        return MC_SET_ERR_ARG;
+    }
+    if (!manual)
+        return forward(op, args, msg, msgcap, "fantarget back to auto");
+
+    /* Aging measures every step at the mode's own target. */
+    if (s && s->adj == 0) {
+        snprintf(msg, msgcap, "fantarget refused while mode %d is aging", s->workmode);
+        return MC_SET_ERR_STATE;
+    }
+    if (s && (temp < FAN_PID_TEMP_MIN || (int)temp > s->target_temp)) {
+        snprintf(msg, msgcap, "fantarget %u outside %d-%d for mode %d", (unsigned)temp,
+                FAN_PID_TEMP_MIN, s->target_temp, s->workmode);
+        return MC_SET_ERR_ARG;
+    }
+
+    char reason[64];
+    snprintf(reason, sizeof reason, "fantarget set to %u", (unsigned)temp);
+    return forward(op, args, msg, msgcap, reason);
+}
+
 int core_setters_register(const char *systemcfg_ini)
 {
     mc_api_time_set_forwarder(tz_forward);
@@ -623,6 +666,8 @@ int core_setters_register(const char *systemcfg_ini)
     CTRL_CMD_ASCSET(REG_FWD)
     if (ctrl_cmd_available(CTRL_OP_WORKMODE))
         mc_api_setter_declare("workmode", 0, NULL, is_get);
+    if (ctrl_cmd_available(CTRL_OP_FANTARGET))
+        mc_api_setter_declare("fantarget", 0, NULL, is_get);
 
     /* Setter context pointer: none / systemcfg path / activation file path */
     enum { CTX_NONE, CTX_SYSCFG, CTX_ACTIVATION };

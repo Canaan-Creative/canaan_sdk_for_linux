@@ -102,6 +102,42 @@ int main(void)
 
     CTRL_CMD_LIST(SELFCONSIST_ROW)
 
+    {
+        uint8_t  man = 0xEE;
+        uint16_t deg = 0xEEEE;
+        CHECK(ctrl_parse_fantarget("auto", &man, &deg) == 0 && man == 0,
+                "fantarget auto -> release (manual %u)", man);
+        man = 0xEE;
+        CHECK(ctrl_parse_fantarget("AUTO", &man, &deg) == 0 && man == 0,
+                "...the keyword is case-insensitive, like set");
+        CHECK(ctrl_parse_fantarget("set,82", &man, &deg) == 0 && man == 1 && deg == 82,
+                "fantarget set,82 -> manual 1, 82 degC (%u, %u)", man, deg);
+        CHECK(ctrl_parse_fantarget("75", &man, &deg) == 0 && man == 1 && deg == 75,
+                "fantarget 75 -> the bare number form (%u, %u)", man, deg);
+        char top[16], over[16];
+        snprintf(top, sizeof top, "%d", CTRL_FANTARGET_TEMP_MAX);
+        snprintf(over, sizeof over, "%d", CTRL_FANTARGET_TEMP_MAX + 1);
+        CHECK(ctrl_parse_fantarget(top, &man, &deg) == 0 && deg == CTRL_FANTARGET_TEMP_MAX,
+                "the parser reads up to %d degC; the range that applies is the handler's",
+                CTRL_FANTARGET_TEMP_MAX);
+        CHECK(ctrl_parse_fantarget(over, &man, &deg) != 0, "...and refuses %s", over);
+        static const char *const bad[] = { "", "set", "set,", "auto ", "auto1", "82.5", "+82",
+            "-82", "82 ", " 82", "0x52", "set,82,1" };
+        for (unsigned i = 0; i < sizeof bad / sizeof bad[0]; i++)
+            CHECK(ctrl_parse_fantarget(bad[i], &man, &deg) != 0, "reject fantarget \"%s\"", bad[i]);
+        CHECK(ctrl_parse_fantarget(NULL, &man, &deg) != 0 &&
+                        ctrl_parse_fantarget("80", NULL, &deg) != 0 &&
+                        ctrl_parse_fantarget("80", &man, NULL) != 0,
+                "NULL arguments are refused");
+        CHECK(ctrl_parse_cmd(CTRL_OP_FANTARGET, "set,70", &cmd) == 0 &&
+                        cmd.op == CTRL_OP_FANTARGET && cmd.v.fantarget.manual == 1 &&
+                        cmd.v.fantarget.temp == 70,
+                "ctrl_parse_cmd fills the typed fantarget payload (manual %u, temp %u)",
+                cmd.v.fantarget.manual, cmd.v.fantarget.temp);
+        CHECK(ctrl_parse_cmd(CTRL_OP_FANTARGET, "auto", &cmd) == 0 && cmd.v.fantarget.manual == 0,
+                "...and the release form");
+    }
+
     uint8_t   mode        = 0xEE;
     int       lvl         = -99;
     const int mid_high_ok = wm_allowed(1) && wm_allowed(2);

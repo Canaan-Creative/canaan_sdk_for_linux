@@ -354,6 +354,27 @@ int ctrl_parse_nightlamp(const char *args, uint8_t *mode, uint32_t *duration_s)
     return 0;
 }
 
+/* "auto" returns to the work mode's target; "<degC>" or "set,<degC>" holds one */
+int ctrl_parse_fantarget(const char *args, uint8_t *manual, uint16_t *temp)
+{
+    const char *p;
+    uint32_t    v;
+
+    if (!args || !manual || !temp)
+        return -1;
+    if (streq_ci(args, "auto")) {
+        *manual = 0;
+        *temp   = 0;
+        return 0;
+    }
+    p = skip_set_kw(args);
+    if (ctrl_scan_dec(&p, CTRL_FANTARGET_TEMP_MAX, &v) != 0 || *p)
+        return -1;
+    *manual = 1;
+    *temp   = (uint16_t)v;
+    return 0;
+}
+
 int ctrl_parse_ip(const char *args, ctrl_ip_t *out)
 {
     const char *p;
@@ -540,6 +561,8 @@ int ctrl_parse_cmd(uint16_t op, const char *args, mc_ctrl_cmd *out)
     }
     case CTRL_OP_NIGHTLAMP:
         return ctrl_parse_nightlamp(args, &out->v.nightlamp.mode, &out->v.nightlamp.duration_s);
+    case CTRL_OP_FANTARGET:
+        return ctrl_parse_fantarget(args, &out->v.fantarget.manual, &out->v.fantarget.temp);
     case CTRL_OP_SOFTON:
     case CTRL_OP_SOFTOFF: {
         int immediate;

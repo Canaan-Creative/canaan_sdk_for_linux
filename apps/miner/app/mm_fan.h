@@ -33,6 +33,8 @@ extern atomic_int g_fan_dev_ok;
 void fan_rule(void *ctx, uint64_t now_ms);
 void mm_fan_target_apply(uint8_t mode);
 void mm_fan_target_set_manual(uint16_t temp);
+void mm_fan_target_set_auto(uint16_t temp);
+void mm_fan_target_get(uint16_t *temp, uint8_t *manual);
 void mm_fan_pid_fixed(int duty_pct);
 void mm_fan_set_fixed(int duty);
 

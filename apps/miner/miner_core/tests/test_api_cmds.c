@@ -1292,6 +1292,24 @@ int main(void)
     }
     CHECK(sj_has(buf, "MPO[133]"), "estats MPO from cali max_pout");
     CHECK(sj_has(buf, "TarT[90]"), "estats TarT from cali temp");
+    {
+        mc_api_stats ft      = fixed_stats();
+        ft.adj               = 1;
+        ft.fan_target        = 82;
+        ft.fan_target_manual = 1;
+        mc_api_stats_(&ft, buf, sizeof buf, 0, 0);
+        CHECK(sj_has(buf, "TarT[82]"),
+                "a fantarget override shows in TarT, the temperature the fan loop holds");
+        char ata[64];
+        snprintf(ata, sizeof ata, " ATA%d[%d-%d-%d-%d-%d]", ft.workmode, ft.max_pout,
+                ft.target_temp, ft.cali_volt, ft.cali_pll_start, ft.cali_pll_interval);
+        CHECK(sj_has(buf, ata), "...while the cali tuple keeps the work mode's own target (%s)",
+                ata);
+        ft.fan_target_manual = 0;
+        mc_api_stats_(&ft, buf, sizeof buf, 0, 0);
+        CHECK(sj_has(buf, "TarT[90]"),
+                "a fan_target left behind without the manual flag is not reported");
+    }
     if (!CORE_PUB_LED) {
         CHECK(!sj_key(buf, "LED") && !sj_key(buf, "LEDUser"),
                 "estats emits no LED fields on a board without an LED strip");

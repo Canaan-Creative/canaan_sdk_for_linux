@@ -75,6 +75,7 @@ static const char *const FITTED_NANO3S[] = {
     "nightlamp",
     "filter-clean",
     "lcd",
+    "fantarget",
 };
 /* ascset options registered on the X3 descriptor */
 static const char *const FITTED_X3[] = {
@@ -234,6 +235,89 @@ static void loop_checks(void)
     CHECK(strstr(r, "STATUS=E") && strstr(r, "Code=120") &&
                     strstr(r, "Msg=ASC 0 set failed: Unknown option: audio") && sent_n == 0,
             "audio -> E/120 Unknown option, nothing forwarded");
+}
+
+static void fantarget_checks(void)
+{
+    const char *r;
+    char        req[96];
+
+    g_adj         = 1;
+    g_target_temp = 90;
+    g_fan_target  = 0;
+    g_fan_manual  = 0;
+
+    r = ascset("fantarget,set,82", DAY);
+    CHECK(strstr(r, "STATUS=S") && strstr(r, "Code=119"), "fantarget set,82 -> S/119");
+    CHECK(sent_n == 1 && sent_cmd.op == CTRL_OP_FANTARGET && sent_cmd.v.fantarget.manual == 1 &&
+                    sent_cmd.v.fantarget.temp == 82,
+            "fantarget forwarded as DATA: manual %u temp %u, no argument text on the wire",
+            sent_cmd.v.fantarget.manual, sent_cmd.v.fantarget.temp);
+    r = ascset("fantarget,90", DAY);
+    CHECK(strstr(r, "STATUS=S") && sent_n == 1 && sent_cmd.v.fantarget.temp == 90,
+            "the bare number form is accepted, and the mode's own target is the ceiling");
+    snprintf(req, sizeof req, "fantarget,%d", FAN_PID_TEMP_MIN);
+    r = ascset(req, DAY);
+    CHECK(strstr(r, "STATUS=S") && sent_n == 1 && sent_cmd.v.fantarget.temp == FAN_PID_TEMP_MIN,
+            "the fan band's floor, %d degC, is accepted", FAN_PID_TEMP_MIN);
+
+    r = ascset("fantarget,91", DAY);
+    snprintf(req, sizeof req, "Msg=ASC 0 set failed: fantarget 91 outside %d-90 for mode %d,",
+            FAN_PID_TEMP_MIN, g_workmode);
+    CHECK(strstr(r, "STATUS=E") && strstr(r, "Code=120") && strstr(r, req) && sent_n == 0,
+            "one degree above the mode's target -> E/120 naming the accepted range, "
+            "nothing forwarded: %s",
+            r);
+    snprintf(req, sizeof req, "fantarget,%d", FAN_PID_TEMP_MIN - 1);
+    r = ascset(req, DAY);
+    CHECK(strstr(r, "STATUS=E") && strstr(r, " outside ") && sent_n == 0,
+            "one degree below the fan band's floor is refused the same way");
+
+    g_target_temp = 80;
+    r             = ascset("fantarget,85", DAY);
+    CHECK(strstr(r, "STATUS=E") && strstr(r, "-80 for mode") && sent_n == 0,
+            "the ceiling follows the running mode's target, 80 here");
+    g_target_temp = 90;
+
+    static const char *const bad[] = { "fantarget,abc", "fantarget,80x", "fantarget,-5",
+        "fantarget,auto1", "fantarget,set,", "fantarget,8 0", "fantarget,99999999999" };
+    for (unsigned i = 0; i < sizeof bad / sizeof bad[0]; i++) {
+        r = ascset(bad[i], DAY);
+        CHECK(strstr(r, "STATUS=E") && strstr(r, "Code=120") &&
+                        strstr(r, "Msg=ASC 0 set failed: invalid fantarget setting") && sent_n == 0,
+                "malformed request rejected before IPC: %s", bad[i]);
+    }
+    r = ascset("fantarget", DAY);
+    CHECK(strstr(r, "STATUS=E") && strstr(r, "missing fantarget setting") && sent_n == 0,
+            "missing fantarget arg -> E/120");
+
+    r = ascset("fantarget,auto", DAY);
+    CHECK(strstr(r, "STATUS=S") && sent_n == 1 && sent_cmd.op == CTRL_OP_FANTARGET &&
+                    sent_cmd.v.fantarget.manual == 0,
+            "fantarget auto forwards the release (manual %u)", sent_cmd.v.fantarget.manual);
+
+    g_adj = 0;
+    r     = ascset("fantarget,80", DAY);
+    snprintf(req, sizeof req, "Msg=ASC 0 set failed: fantarget refused while mode %d is aging,",
+            g_workmode);
+    CHECK(strstr(r, "STATUS=E") && strstr(r, "Code=120") && strstr(r, req) && sent_n == 0,
+            "a mode that is still aging refuses a hand-set target, nothing forwarded: %s", r);
+    r = ascset("fantarget,auto", DAY);
+    CHECK(strstr(r, "STATUS=S") && sent_n == 1,
+            "...while auto, the state aging needs, is still forwarded");
+    g_adj = 1;
+
+    r = ascset("fantarget,get", DAY);
+    CHECK(strstr(r, "STATUS=I") && strstr(r, "Code=118") &&
+                    strstr(r, "Msg=ASC 0 set info: fantarget 90 auto,") && sent_n == 0,
+            "fantarget get with no override answers the mode's target and auto: %s", r);
+    g_fan_target = 82;
+    g_fan_manual = 1;
+    r            = ascset("fantarget,get", DAY);
+    CHECK(strstr(r, "Msg=ASC 0 set info: fantarget 82 manual,") && sent_n == 0,
+            "...and the held target and manual once one is set: %s", r);
+    g_fan_target = 0;
+    g_fan_manual = 0;
 }
 
 static void workmode_checks(void)
@@ -833,8 +917,8 @@ int main(void)
     int want_reg;
     if (!strcmp(BOARDCONF_SECTION, "NANO3S")) {
         g_fitted   = FITTED_NANO3S;
-        g_fitted_n = 8;
-        want_reg   = 13;
+        g_fitted_n = 9;
+        want_reg   = 14;
     } else if (!strcmp(BOARDCONF_SECTION, "X3")) {
         g_fitted   = FITTED_X3;
         g_fitted_n = 3;
@@ -872,6 +956,8 @@ int main(void)
 
     if (ctrl_cmd_available(CTRL_OP_WORKMODE))
         workmode_checks();
+    if (ctrl_cmd_available(CTRL_OP_FANTARGET))
+        fantarget_checks();
     if (ctrl_cmd_available(CTRL_OP_LEDMODE) && ctrl_cmd_available(CTRL_OP_LEDSET) &&
             ctrl_cmd_available(CTRL_OP_NIGHTLAMP))
         light_checks();

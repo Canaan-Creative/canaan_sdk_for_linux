@@ -45,6 +45,7 @@ static const char *const WANT_SETTERS[] = {
     "filter-clean",
     "loop",
     "lcd",
+    "fantarget",
 };
 
 /* Setters the x3 descriptor does not register */
@@ -55,6 +56,7 @@ static const char *const ABSENT_X3[] = {
     "filter-clean",
     "lcd",
     "activate",
+    "fantarget",
 };
 
 static const char *const *g_absent; /* Setters absent on the descriptor under test */
@@ -221,7 +223,7 @@ int main(void)
         if (!strcmp(BOARDCONF_SECTION, "NANO3S"))
             want = "\"Msg\":\"ASC 0 set info: help|ledmode|ledset|lcd|nightlamp|wallpaper|"
                    "workmode|worklevel|work_mode_lvl|reboot|filter-clean|activate|loop|"
-                   "password|qr_auth|\"";
+                   "password|qr_auth|fantarget|\"";
         else if (!strcmp(BOARDCONF_SECTION, "X3"))
             want = "\"Msg\":\"ASC 0 set info: help|workmode|worklevel|work_mode_lvl|reboot|loop|"
                    "password|qr_auth|\"";

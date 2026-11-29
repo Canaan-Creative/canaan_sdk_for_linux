@@ -68,6 +68,24 @@ void mm_fan_target_set_manual(uint16_t temp)
     pthread_mutex_unlock(&g_fan_lock);
 }
 
+void mm_fan_target_set_auto(uint16_t temp)
+{
+    pthread_mutex_lock(&g_fan_lock);
+    g_fan_target_temp   = temp;
+    g_fan_target_manual = 0;
+    pthread_mutex_unlock(&g_fan_lock);
+}
+
+void mm_fan_target_get(uint16_t *temp, uint8_t *manual)
+{
+    pthread_mutex_lock(&g_fan_lock);
+    if (temp)
+        *temp = g_fan_target_temp;
+    if (manual)
+        *manual = g_fan_target_manual ? 1 : 0;
+    pthread_mutex_unlock(&g_fan_lock);
+}
+
 void mm_fan_set_fixed(int duty)
 {
     mm_fan_pid_fixed(duty);
@@ -80,12 +98,27 @@ void mm_fan_target_apply(uint8_t mode)
     uint8_t    aged = 0;
     cali_resolve(CALI_INI_PATH, g_board.max_asic, mode, 0, &cp, &aged);
     pthread_mutex_lock(&g_fan_lock);
-    int manual = g_fan_target_manual;
-    if (!manual)
+    int      manual  = g_fan_target_manual;
+    uint16_t asked   = g_fan_target_temp;
+    int      dropped = manual && !aged;
+    /* A mode still to age measures at its own target; a set target never exceeds the mode's. */
+    if (dropped)
+        manual = g_fan_target_manual = 0;
+    if (!manual || asked > cp.temp)
         g_fan_target_temp = cp.temp;
     uint16_t cur = g_fan_target_temp;
     pthread_mutex_unlock(&g_fan_lock);
-    if (manual)
+    if (dropped)
+        osif_log(OSIF_LOG_OP,
+                "fan target back to automatic, %u degC: mode %u has not finished aging "
+                "(was %u degC, set by API)",
+                cur, (unsigned)mode, asked);
+    else if (manual && cur != asked)
+        osif_log(OSIF_LOG_OP,
+                "fan target lowered from %u to %u degC (set by API): "
+                "mode %u allows no more",
+                asked, cur, (unsigned)mode);
+    else if (manual)
         osif_log(OSIF_LOG_INFO,
                 "fan target stays at %u degC (set by API) "
                 "in mode %u",

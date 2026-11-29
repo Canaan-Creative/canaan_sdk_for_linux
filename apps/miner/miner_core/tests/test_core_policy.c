@@ -32,7 +32,7 @@
 #define WANT_CHIP_TELEM_SZ  2196u
 #define WANT_LOCAL_WORK_OFF 2188u
 #define WANT_HASH_SN_OFF    204u
-#define WANT_PERIPH_SZ      552u
+#define WANT_PERIPH_SZ      556u
 #define WANT_DNA_OFF        286u
 #define WANT_TZ_OFF         502u
 #define WANT_FILTERMESH_OFF 184u
@@ -41,7 +41,7 @@
 #define WANT_CHIP_TELEM_SZ  352u
 #define WANT_LOCAL_WORK_OFF 348u
 #define WANT_HASH_SN_OFF    192u
-#define WANT_PERIPH_SZ      500u
+#define WANT_PERIPH_SZ      504u
 #define WANT_DNA_OFF        233u
 #define WANT_TZ_OFF         450u
 #define WANT_FILTERMESH_OFF 172u

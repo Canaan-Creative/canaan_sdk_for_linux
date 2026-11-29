@@ -314,8 +314,8 @@ static void build_mm_id0(const mc_api_stats *s, char *mm, size_t cap, int show_a
             FW_TYPE, CORE_ARG_LED CORE_ARG_LCD_ONOFF CORE_ARG_VOLUME s->dna, s->memfree_kb,
             s->pool_failcnt, nf, work_state_text(t->work_state), d.hb_detected, s->elapsed,
             s->bootby_reason, s->bootby_sub, s->mm_local_work, mhs, s->dhw, d.mh_sum, d.dhspd,
-            ASIC_TEMP_NONE, t->board_temp, hbi, hbo, t->temp_max, t->temp_avg, s->target_temp, fans,
-            t->fan_pct, t->ps[0], t->ps[1], t->ps[2], t->ps[3], t->ps[4], t->ps[5], t->ps[6],
+            ASIC_TEMP_NONE, t->board_temp, hbi, hbo, t->temp_max, t->temp_avg, mc_api_fan_target(s),
+            fans, t->fan_pct, t->ps[0], t->ps[1], t->ps[2], t->ps[3], t->ps[4], t->ps[5], t->ps[6],
             t->ghs_spd_chip, d.dhspd, t->ghs_mm, d.ghs_avg, d.wu, d.freq_avg, mghs, s->activation,
             mtmax, t->temp_avg, d.chips_all, t->bin_grade, s->ping_ms, s->pool_idle,
             (unsigned)t->softoff_rsn, echu, s->mm_errcode);
@@ -428,7 +428,7 @@ static void json_hashinfo(jwriter *w, const mc_api_stats *s, const estats_derive
     }
     jw_kv_fmt(w, "TMax", "%d", t->temp_max);
     jw_kv_fmt(w, "TAvg", "%d", t->temp_avg);
-    jw_kv_fmt(w, "TarT", "%d", s->target_temp);
+    jw_kv_fmt(w, "TarT", "%d", mc_api_fan_target(s));
     jw_kv_fmt(w, "GHSspd", "%.2f", t->ghs_spd_chip);
     jw_kv_fmt(w, "DHspd", "%.3f", d->dhspd);
     jw_kv_fmt(w, "GHSmm", "%.2f", t->ghs_mm);
