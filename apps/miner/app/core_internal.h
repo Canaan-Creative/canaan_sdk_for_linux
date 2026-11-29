@@ -46,6 +46,7 @@ typedef struct {
     char     jdiff[32];           /* job difficulty, text */
     uint32_t h32;                 /* top 32 bits of the share hash */
     double   sdiff;               /* share difficulty */
+    uint8_t  block;               /* share difficulty reaches the job's network difficulty */
     uint64_t at_ms;               /* submit time, ms */
 } submit_rec;
 
@@ -147,6 +148,7 @@ extern uint32_t               g_local_work;
 extern pthread_mutex_t        g_stats_lock;
 extern double                 g_diff_acc;
 extern double                 g_diff_rej;
+extern uint32_t               g_found_blocks;
 extern double                 g_diff1;
 extern struct core_ping       g_ping;
 extern struct core_nonce_stat g_nst;

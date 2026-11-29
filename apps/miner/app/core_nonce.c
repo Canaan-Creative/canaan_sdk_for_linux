@@ -231,6 +231,8 @@ static void submit_rec_add_locked(const avalon_nonce_out *no, const nonce_attemp
     g_sub[w].at_ms = now_ms();
     g_sub[w].h32   = a->h32;
     g_sub[w].sdiff = a->share_diff;
+    double ndiff   = mc_net_diff_from_nbits(a->t->nbits);
+    g_sub[w].block = ndiff > 0 && a->share_diff >= ndiff;
     snprintf(g_sub[w].jdiff, sizeof g_sub[w].jdiff, "%s", sdiff);
 }
 

@@ -99,7 +99,7 @@ size_t mc_api_summary_text(const mc_api_stats *s, char *buf, size_t cap)
     return (size_t)snprintf(buf, cap,
             "STATUS=S,When=%lu,Code=11,Msg=Summary,Description=AvalonMiner %s|"
             "SUMMARY,Elapsed=%u,MHS av=%.2f,MHS 5s=%.2f,MHS 1m=%.2f,MHS 5m=%.2f,"
-            "MHS 15m=%.2f,Found Blocks=0,Getworks=%u,Accepted=%u,Rejected=%u,"
+            "MHS 15m=%.2f,Found Blocks=%u,Getworks=%u,Accepted=%u,Rejected=%u,"
             "Hardware Errors=%u,Utility=%.2f,Discarded=%u,Stale=%u,Get Failures=%u,"
             "Local Work=%u,Remote Failures=%u,Network Blocks=%u,Total MH=%.4f,"
             "Work Utility=%.2f,"
@@ -108,8 +108,8 @@ size_t mc_api_summary_text(const mc_api_stats *s, char *buf, size_t cap)
             "Device Hardware%%=%.4f,Device Rejected%%=%.4f,Pool Rejected%%=%.4f,"
             "Pool Stale%%=%.4f,Last getwork=0|",
             (unsigned long)s->when, AM_VER, s->elapsed, s->mhs_av, s->mhs_5s, s->mhs_1m, s->mhs_5m,
-            s->mhs_15m, sum_getworks(s), s->accepted, s->rejected, s->hw_errors, utility(s),
-            s->discarded, s->stale, s->get_failures, s->local_work, s->remote_failures,
+            s->mhs_15m, s->found_blocks, sum_getworks(s), s->accepted, s->rejected, s->hw_errors,
+            utility(s), s->discarded, s->stale, s->get_failures, s->local_work, s->remote_failures,
             s->net_blocks, total_mh(s), mc_api_work_utility(s), s->diff_accepted, s->diff_rejected,
             s->diff_stale, s->best_share, hwp, devrejp, poolrejp, poolstalep);
 }

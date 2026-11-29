@@ -54,9 +54,10 @@ time_t   g_start;      /* stats start time, s */
 uint32_t g_local_work; /* clean notifies plus 2 per nonce check, count */
 
 pthread_mutex_t        g_stats_lock = PTHREAD_MUTEX_INITIALIZER;
-double                 g_diff_acc; /* accepted share difficulty sum */
-double                 g_diff_rej; /* rejected share difficulty sum */
-double                 g_diff1;    /* valid nonce difficulty sum */
+double                 g_diff_acc;     /* accepted share difficulty sum */
+double                 g_diff_rej;     /* rejected share difficulty sum */
+uint32_t               g_found_blocks; /* accepted shares that solved a block, count */
+double                 g_diff1;        /* valid nonce difficulty sum */
 struct core_ping       g_ping;
 struct core_nonce_stat g_nst;
 struct core_hashwin    g_hashwin;

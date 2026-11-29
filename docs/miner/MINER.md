@@ -140,6 +140,9 @@ the gate waits for; a leg set in the high half and clear in the low half had not
   `Unknown option: <subcmd>`. `ascset 0,help` lists the offered settings. `workmode,get`,
   `worklevel,get` and `work_mode_lvl,get` answer `I`/118 with `workmode <n>`, `worklevel 0` and
   `workmode <n> worklevel 0`, `<n>` the running mode; they are reads and answer on `:4028`.
+- `Found Blocks` in `summary` and `lcd` counts the shares a pool accepted whose difficulty reached
+  the network difficulty of their job; `zero|all` resets it with the other counters. A block solved
+  by a share the pool rejected is not counted.
 - `ascset` logs each setting with its arguments, except `password`, `qr_auth`, `activate` and the
   settings a plugin declares secret (`MC_API_SETTER_SECRET`).
 - `time|set,t:<utc-epoch>,<tz>` sets timezone and clock once `mm_miner` has applied the zone, else
