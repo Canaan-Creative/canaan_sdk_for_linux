@@ -71,7 +71,9 @@ static int         g_ps[7];                                  /* stats PS[] field
 static int         g_board_n, g_chip[HBOARD_COUNT]; /* stats board count; chips per board */
 static int         g_workmode;                      /* stats work mode */
 static int         g_maxmode;                       /* stats highest work mode */
-static int         g_adj = 1;                       /* stats aging state */
+static int         g_adj         = 1;               /* stats aging state */
+static int         g_target_temp = 90;              /* stats work mode fan target, degC */
+static int         g_fan_target, g_fan_manual;      /* stats fantarget override, degC and flag */
 
 osif_status_t osif_ipc_send(osif_ipc_t *h, uint32_t type, const void *data, int len)
 {
@@ -190,9 +192,12 @@ static const char *ascset(const char *tail, int ledmode)
     memcpy(s.telem.ps, g_ps, sizeof g_ps);
     s.telem.board_n = g_board_n;
     memcpy(s.telem.chip_n, g_chip, sizeof s.telem.chip_n);
-    s.workmode = g_workmode;
-    s.maxmode  = g_maxmode;
-    s.adj      = g_adj;
+    s.workmode          = g_workmode;
+    s.maxmode           = g_maxmode;
+    s.adj               = g_adj;
+    s.target_temp       = g_target_temp;
+    s.fan_target        = g_fan_target;
+    s.fan_target_manual = g_fan_manual;
     memcpy(s.hash_sn, g_hash_sn, sizeof s.hash_sn);
     snprintf(req, sizeof req, "ascset|0,%s", tail);
     sent_n = 0;

@@ -17,7 +17,7 @@ int main(void)
 {
     mc_ctrl_cmd c;
 
-    CHECK(CTRL_OP_PLUGIN_STUB == CTRL_OP_REBOOT + 1 && CTRL_OP_COUNT == CTRL_OP_PLUGIN_STUB + 1,
+    CHECK(CTRL_OP_PLUGIN_STUB == CTRL_OP_FANTARGET + 1 && CTRL_OP_COUNT == CTRL_OP_PLUGIN_STUB + 1,
             "a plugin op is numbered after the built-in ops (%d)", CTRL_OP_PLUGIN_STUB);
     CHECK(!strcmp(ctrl_cmd_name(CTRL_OP_PLUGIN_STUB), "plugin-stub-op"),
             "a plugin op has its command string (%s)", ctrl_cmd_name(CTRL_OP_PLUGIN_STUB));

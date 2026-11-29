@@ -210,6 +210,7 @@ static const char *const FITTED_NANO3S[] = {
     "softoff",
     "settz",
     "wp-reload",
+    "fantarget",
 };
 /* Commands the x3 routes */
 static const char *const FITTED_X3[] = {
@@ -860,7 +861,7 @@ int main(void)
 
     if (!strcmp(BOARDCONF_SECTION, "NANO3S")) {
         g_fitted   = FITTED_NANO3S;
-        g_fitted_n = 10;
+        g_fitted_n = 11;
     } else if (!strcmp(BOARDCONF_SECTION, "X3")) {
         g_fitted   = FITTED_X3;
         g_fitted_n = 2;
@@ -1032,6 +1033,7 @@ int main(void)
             { "lcd", "1:1", "lcd=1:1", MC_SET_OK },
             { "wp-reload", "png", "wp-reload", MC_SET_OK },
             { "reboot", "3,0", "reboot=3,0", MC_SET_OK },
+            { "fantarget", "80", "", MC_SET_OK },
         };
         for (unsigned i = 0; i < sizeof tbl / sizeof tbl[0]; i++) {
             if (!ctrl_cmd_available(tst_op_by_name(tbl[i].sub)))
@@ -1047,6 +1049,8 @@ int main(void)
                 tagged = (g_api_req == -1);
             if (!strcmp(tbl[i].sub, "filter-clean"))
                 tagged = (g_filtermesh_time == 0);
+            if (!strcmp(tbl[i].sub, "fantarget"))
+                tagged = (g_fan_target_temp == 80 && g_fan_target_manual == 1);
             CHECK(rc == tbl[i].want,
                     "`%s %s` answers %d — the reply code its own handler returns "
                     "(got %d)",
@@ -1254,9 +1258,104 @@ int main(void)
         CHECK(ROUTE_RESOLVES == 2,
                 "...and the aging gate and the fan retarget each resolve once (%d call(s))",
                 ROUTE_RESOLVES);
-        CHECK(g_fan_target_temp == 85,
-                "...and the fan target stays at the hand-set %u degC, not the new mode's %u",
-                g_fan_target_temp, 70);
+        CHECK(g_fan_target_temp == 70 && g_fan_target_manual == 1,
+                "...and the hand-set fan target is lowered to the new mode's %u degC, which "
+                "it may not exceed, and stays hand-set (target %u, latch %d)",
+                70, g_fan_target_temp, g_fan_target_manual);
+    }
+
+    if (fitted_here("workmode")) {
+        reset_state();
+        mm_fan_target_set_manual(65);
+        tst_cali_temp = 70;
+        int rc        = route("workmode", "0");
+        CHECK(rc == MC_SET_OK && g_fan_target_temp == 65 && g_fan_target_manual == 1,
+                "a hand-set fan target below the new mode's %u degC survives the workmode "
+                "change untouched (rc %d, target %u, latch %d)",
+                70, rc, g_fan_target_temp, g_fan_target_manual);
+    }
+
+    if (fitted_here("fantarget")) {
+        reset_state();
+        int rc = route("fantarget", "set,82");
+        CHECK(rc == MC_SET_OK && g_fan_target_temp == 82 && g_fan_target_manual == 1,
+                "fantarget set,82 under a %u degC mode target is applied and latched "
+                "(rc %d, target %u, latch %d)",
+                tst_cali_temp, rc, g_fan_target_temp, g_fan_target_manual);
+        rc = route("fantarget", "75");
+        CHECK(rc == MC_SET_OK && g_fan_target_temp == 75 && g_fan_target_manual == 1,
+                "...the bare number form replaces it (rc %d, target %u)", rc, g_fan_target_temp);
+        rc = route("fantarget", "90");
+        CHECK(rc == MC_SET_OK && g_fan_target_temp == 90 && g_fan_target_manual == 1,
+                "...the mode's own target is the highest value accepted (rc %d, target %u)", rc,
+                g_fan_target_temp);
+        rc = route("fantarget", "91");
+        CHECK(rc == MC_SET_ERR_ARG && g_fan_target_temp == 90 && g_fan_target_manual == 1,
+                "...one degree above the mode's target is refused MC_SET_ERR_ARG and "
+                "changes nothing (rc %d, target %u)",
+                rc, g_fan_target_temp);
+        char low[8];
+        snprintf(low, sizeof low, "%d", FAN_PID_TEMP_MIN - 1);
+        rc = route("fantarget", low);
+        CHECK(rc == MC_SET_ERR_ARG && g_fan_target_temp == 90,
+                "...one degree below the fan band's %d degC floor is refused as well "
+                "(rc %d, target %u)",
+                FAN_PID_TEMP_MIN, rc, g_fan_target_temp);
+        snprintf(low, sizeof low, "%d", FAN_PID_TEMP_MIN);
+        rc = route("fantarget", low);
+        CHECK(rc == MC_SET_OK && g_fan_target_temp == FAN_PID_TEMP_MIN,
+                "...and the floor itself is accepted (rc %d, target %u)", rc, g_fan_target_temp);
+        rc = route("fantarget", "auto");
+        CHECK(rc == MC_SET_OK && g_fan_target_temp == 90 && g_fan_target_manual == 0,
+                "fantarget auto returns to the mode's %u degC and clears the latch "
+                "(rc %d, target %u, latch %d)",
+                tst_cali_temp, rc, g_fan_target_temp, g_fan_target_manual);
+
+        static const char *const bad[] = { "", "abc", "80x", "-5", "auto1", "set,", "set,80,1",
+            "8 0", "99999999999" };
+        for (unsigned i = 0; i < sizeof bad / sizeof bad[0]; i++) {
+            rc = route("fantarget", bad[i]);
+            CHECK(rc == -2 && g_fan_target_temp == 90 && g_fan_target_manual == 0,
+                    "fantarget \"%s\" has no payload shape and is refused before the "
+                    "wire (rc %d, target %u)",
+                    bad[i], rc, g_fan_target_temp);
+        }
+
+        reset_state();
+        tst_aged = 0;
+        rc       = route("fantarget", "80");
+        CHECK(rc == MC_SET_ERR_STATE && g_fan_target_temp == FAN_TARGET_TEMP &&
+                        g_fan_target_manual == 0,
+                "a running mode that has not finished aging refuses a hand-set target "
+                "MC_SET_ERR_STATE — aging measures at the mode's own target (rc %d, "
+                "target %u)",
+                rc, g_fan_target_temp);
+        rc = route("fantarget", "auto");
+        CHECK(rc == MC_SET_OK && g_fan_target_manual == 0,
+                "...while auto, which is the state aging needs, is still accepted (rc %d)", rc);
+
+        reset_state();
+        mm_fan_target_set_manual(80);
+        tst_aged      = 0;
+        tst_cali_temp = 85;
+        mm_fan_target_apply(1);
+        CHECK(g_fan_target_temp == 85 && g_fan_target_manual == 0,
+                "entering a mode that still has to age drops a hand-set target back to "
+                "that mode's %u degC (target %u, latch %d)",
+                85, g_fan_target_temp, g_fan_target_manual);
+
+        reset_state();
+        mm_fan_target_set_manual(80);
+        uint16_t got_t = 0;
+        uint8_t  got_m = 0xEE;
+        mm_fan_target_get(&got_t, &got_m);
+        CHECK(got_t == 80 && got_m == 1,
+                "mm_fan_target_get reports the held target and the latch (target %u, latch %u)",
+                got_t, got_m);
+        mm_fan_target_set_auto(90);
+        mm_fan_target_get(&got_t, &got_m);
+        CHECK(got_t == 90 && got_m == 0, "...and the automatic state after set_auto (%u, %u)",
+                got_t, got_m);
     }
 
     if (fitted_here("workmode")) {

@@ -29,6 +29,7 @@
 #define CTRL_ROUTE_NIGHTLAMP    route_led
 #define CTRL_ROUTE_FILTER_CLEAN route_filter_clean
 #define CTRL_ROUTE_LCD          route_lcd
+#define CTRL_ROUTE_FANTARGET    mm_apply_fantarget
 
 #define CTRL_ROUTE_SOFTON  mm_apply_soft
 #define CTRL_ROUTE_SOFTOFF mm_apply_soft

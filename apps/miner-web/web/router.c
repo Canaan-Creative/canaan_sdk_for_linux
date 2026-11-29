@@ -69,6 +69,7 @@ static const char *const time_top[]       = { "time", NULL };
 static const char *const mode_asc[]       = { "workmode", "work_mode_lvl", "worklevel", NULL };
 static const char *const led_asc[]        = { "ledmode", "ledset", "nightlamp", NULL };
 static const char *const lcd_asc[]        = { "lcd", NULL };
+static const char *const fan_asc[]        = { "fantarget", NULL };
 static const char *const password_asc[]   = { "password", NULL };
 static const char *const activation_asc[] = { "activate", NULL };
 static const char *const qr_auth_asc[]    = { "qr_auth", NULL };
@@ -82,6 +83,7 @@ static const web_rest_resource rest_writes[] = {
     { "mode", NULL, mode_asc },
     { "led", NULL, led_asc },
     { "lcd", NULL, lcd_asc },
+    { "fan", NULL, fan_asc },
     { "password", NULL, password_asc },
     { "activation", NULL, activation_asc },
     { "qr-auth", NULL, qr_auth_asc },

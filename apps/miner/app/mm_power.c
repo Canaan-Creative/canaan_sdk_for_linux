@@ -274,6 +274,39 @@ mc_set_result mm_apply_workmode(uint16_t op, const mc_ctrl_cmd *c)
     return MC_SET_OK;
 }
 
+mc_set_result mm_apply_fantarget(uint16_t op, const mc_ctrl_cmd *c)
+{
+    uint8_t    mode = mm_workmode_running();
+    uint16_t   temp = c->v.fantarget.temp;
+    cali_param cp;
+    uint8_t    aged = 0;
+
+    (void)op;
+    cali_resolve(CALI_INI_PATH, g_board.max_asic, mode, 0, &cp, &aged);
+    if (!c->v.fantarget.manual) {
+        mm_fan_target_set_auto(cp.temp);
+        osif_log(OSIF_LOG_INFO, "fan target back to automatic, %u degC for mode %u", cp.temp,
+                (unsigned)mode);
+        return MC_SET_OK;
+    }
+
+    /* Aging measures every step at the mode's own target. */
+    if (!aged) {
+        osif_log(OSIF_LOG_INFO, "fan target %u degC refused: mode %u has not finished aging",
+                (unsigned)temp, (unsigned)mode);
+        return MC_SET_ERR_STATE;
+    }
+    if (temp < FAN_PID_TEMP_MIN || temp > cp.temp) {
+        osif_log(OSIF_LOG_INFO, "fan target %u degC refused: mode %u accepts %d to %u degC",
+                (unsigned)temp, (unsigned)mode, FAN_PID_TEMP_MIN, cp.temp);
+        return MC_SET_ERR_ARG;
+    }
+    mm_fan_target_set_manual(temp);
+    osif_log(OSIF_LOG_INFO, "fan target %u degC set by API (mode %u target %u degC)",
+            (unsigned)temp, (unsigned)mode, cp.temp);
+    return MC_SET_OK;
+}
+
 int mm_workmode_button_cycle(void)
 {
     uint8_t     mode  = mm_workmode_running();

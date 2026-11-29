@@ -140,6 +140,14 @@ the gate waits for; a leg set in the high half and clear in the low half had not
   `Unknown option: <subcmd>`. `ascset 0,help` lists the offered settings. `workmode,get`,
   `worklevel,get` and `work_mode_lvl,get` answer `I`/118 with `workmode <n>`, `worklevel 0` and
   `workmode <n> worklevel 0`, `<n>` the running mode; they are reads and answer on `:4028`.
+- `fantarget` sets the temperature the fan loop holds: `<degC>` or `set,<degC>` holds one, `auto`
+  returns to the work mode's target. It accepts the bottom of the board's fan band
+  (`FAN_PID_TEMP_MIN`) up to the running mode's target, so it only ever runs the chips cooler, and
+  answers `E`/120 outside that range or while the mode is aging. The value is not saved and is gone
+  after a restart of `mm_miner`. A work mode change keeps it, lowered to the new mode's target if
+  that is below it, and drops it on entering a mode that has still to age. estats `TarT` reports the
+  temperature held; the mode's own target stays in the `ATA<mode>` tuple. `fantarget,get` answers
+  `I`/118 `fantarget <degC> manual|auto`; it is a read and answers on `:4028`.
 - `ascset` logs each setting with its arguments, except `password`, `qr_auth`, `activate` and the
   settings a plugin declares secret (`MC_API_SETTER_SECRET`).
 - `time|set,t:<utc-epoch>,<tz>` sets timezone and clock once `mm_miner` has applied the zone, else

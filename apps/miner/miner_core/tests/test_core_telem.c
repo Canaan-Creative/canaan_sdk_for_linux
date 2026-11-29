@@ -663,6 +663,23 @@ int main(void)
                     want);
         }
 
+        mp.fan_target        = 55;
+        mp.fan_target_manual = 1;
+        ctrl_ack_cb(MSG_MM_PERIPH, &mp, (int)sizeof mp);
+        api_snapshot(&s, NULL);
+        mc_api_stats_(&s, buf, MC_API_REPLY_CAP, 0, 0);
+        CHECK(s.fan_target == 55 && s.fan_target_manual == 1 && s.target_temp == 61 &&
+                        sj_has(buf, "TarT[55]"),
+                "a fantarget override crosses mm_periph -> mc_api_stats beside the cali "
+                "row and is what TarT[] shows (fan_target %d, manual %d, target_temp %d)",
+                s.fan_target, s.fan_target_manual, s.target_temp);
+        mp.fan_target_manual = 0;
+        ctrl_ack_cb(MSG_MM_PERIPH, &mp, (int)sizeof mp);
+        api_snapshot(&s, NULL);
+        mc_api_stats_(&s, buf, MC_API_REPLY_CAP, 0, 0);
+        CHECK(s.fan_target_manual == 0 && sj_has(buf, "TarT[61]"),
+                "...and with the flag cleared TarT[] is the cali target again");
+
         mp.cali_aged      = 0;
         mp.aging_finished = 0;
         ctrl_ack_cb(MSG_MM_PERIPH, &mp, (int)sizeof mp);

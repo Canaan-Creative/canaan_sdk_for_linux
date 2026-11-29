@@ -98,6 +98,7 @@ uint8_t          mm_workmode_running(void);
 uint8_t          mm_workmode_max(void);
 uint16_t         mm_power_budget(void);
 mc_set_result    mm_apply_workmode(uint16_t op, const mc_ctrl_cmd *c);
+mc_set_result    mm_apply_fantarget(uint16_t op, const mc_ctrl_cmd *c);
 int              rail_power_off(void);
 int              rail_power_off_for_reboot(void);
 int              rail_power_on(void);

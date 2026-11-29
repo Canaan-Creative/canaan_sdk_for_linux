@@ -189,6 +189,7 @@ refuse that address for 60 s (`429`, code 506). The reply is the cgminer JSON of
 | `mode` | — | `workmode`, `work_mode_lvl`, `worklevel` |
 | `led` | — | `ledmode`, `ledset`, `nightlamp` |
 | `lcd` | — | `lcd` |
+| `fan` | — | `fantarget` |
 | `password` | — | `password` |
 | `activation` | — | `activate` |
 | `qr-auth` | — | `qr_auth` |

@@ -91,6 +91,13 @@ mc_set_result mm_apply_workmode(uint16_t op, const mc_ctrl_cmd *c)
     return MC_SET_OK;
 }
 
+mc_set_result mm_apply_fantarget(uint16_t op, const mc_ctrl_cmd *c)
+{
+    (void)op;
+    (void)c;
+    return MC_SET_OK;
+}
+
 mc_set_result mm_apply_soft(uint16_t op, const mc_ctrl_cmd *c)
 {
     (void)op;

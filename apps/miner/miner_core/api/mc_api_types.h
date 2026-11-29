@@ -123,10 +123,11 @@ typedef struct {
     uint32_t    netfail_time[8]; /* network failure times, s */
     int         workmode;
     int         maxmode;
-    int         max_pout, target_temp; /* max power W, target temp C */
-    int         adj;                   /* aging state */
-    int         caliall;               /* calibrate all modes */
-    int         bar;                   /* aging progress, % */
+    int         max_pout, target_temp;         /* max power W, target temp C */
+    int         fan_target, fan_target_manual; /* fantarget override C; flag: it holds */
+    int         adj;                           /* aging state */
+    int         caliall;                       /* calibrate all modes */
+    int         bar;                           /* aging progress, % */
     int         activation;
     uint8_t     bootby_reason; /* enum mc_bootby */
     uint32_t    bootby_sub;
@@ -151,6 +152,12 @@ typedef struct {
     uint32_t     net_blocks;
     mc_api_telem telem;
 } mc_api_stats;
+
+/* Temperature the fan loop holds, degC: the fantarget override, else the work mode's target. */
+static inline int mc_api_fan_target(const mc_api_stats *s)
+{
+    return s->fan_target_manual ? s->fan_target : s->target_temp;
+}
 
 _Static_assert(sizeof(((mc_api_stats *)0)->ssid) == sizeof(((mm_periph *)0)->ssid),
         "litestats SSID[..] is copied straight out of mm_periph; a narrower "

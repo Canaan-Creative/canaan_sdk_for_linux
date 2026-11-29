@@ -259,6 +259,12 @@ static int ctrl_describe(const mc_ctrl_cmd *c, char *buf, size_t cap)
     case CTRL_OP_NIGHTLAMP:
         snprintf(buf, cap, "%u-%u", c->v.nightlamp.mode, (unsigned)c->v.nightlamp.duration_s);
         break;
+    case CTRL_OP_FANTARGET:
+        if (c->v.fantarget.manual)
+            snprintf(buf, cap, "%u degC", c->v.fantarget.temp);
+        else
+            snprintf(buf, cap, "auto");
+        break;
     case CTRL_OP_SOFTON:
     case CTRL_OP_SOFTOFF:
         if (c->v.soft.immediate)
