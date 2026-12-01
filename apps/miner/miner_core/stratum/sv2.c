@@ -18,7 +18,7 @@
 #include <stdlib.h>
 #include <string.h>
 
-#define SV2_STR0_255_MAX 255u
+#define SV2_ACTIVE_JOB_STACKCAP 2048u
 
 static Sv2FfiBytes ffi_str_clamped(const char *s)
 {
@@ -62,67 +62,17 @@ static void free_job(sv2_job *j)
     memset(j, 0, sizeof *j);
 }
 
-static void free_future_slot(sv2_future_job *f)
+static void fail_ev(sv2_client *c, sv2_event *ev, const char *msg)
 {
-    if (!f)
-        return;
-    free(f->merkle_path);
-    free(f->coinbase_prefix);
-    free(f->coinbase_suffix);
-    memset(f, 0, sizeof *f);
-}
-
-static void clear_future_jobs(sv2_client *c)
-{
-    for (int i = 0; i < SV2_FUTURE_JOBS_MAX; i++)
-        free_future_slot(&c->future_jobs[i]);
-}
-
-static int target_is_zero(const uint8_t t[32])
-{
-    uint8_t acc = 0;
-    for (int i = 0; i < 32; i++)
-        acc |= t[i];
-    return acc == 0;
+    snprintf(c->err_msg, sizeof c->err_msg, "%s", msg);
+    ev->type    = SV2_EV_ERROR;
+    ev->err_msg = c->err_msg;
 }
 
 double sv2_target_le_to_be_and_diff(const uint8_t target_le[32], uint8_t target_be[32])
 {
-    static const uint8_t diff1_be[32] = {
-        0x00,
-        0x00,
-        0x00,
-        0x00,
-        0xff,
-        0xff,
-        0x00,
-        0x00,
-        0x00,
-        0x00,
-        0x00,
-        0x00,
-        0x00,
-        0x00,
-        0x00,
-        0x00,
-        0x00,
-        0x00,
-        0x00,
-        0x00,
-        0x00,
-        0x00,
-        0x00,
-        0x00,
-        0x00,
-        0x00,
-        0x00,
-        0x00,
-        0x00,
-        0x00,
-        0x00,
-        0x00,
-    };
-    double td = 0.0, dd = 0.0;
+    static const uint8_t diff1_be[32] = { [4] = 0xff, [5] = 0xff };
+    double               td = 0.0, dd = 0.0;
     for (int i = 0; i < 32; i++) {
         uint8_t b    = target_le[31 - i];
         target_be[i] = b;
@@ -156,7 +106,8 @@ void sv2_free(sv2_client *c)
 {
     if (!c)
         return;
-    clear_future_jobs(c);
+    sv2_ffi_client_extended_channel_free(c->ch);
+    c->ch = NULL;
     free_job(&c->job);
 }
 
@@ -188,12 +139,16 @@ void sv2_build_open_extended(sv2_client *c, Sv2FfiMessage *m, const char *user,
         float nominal_hash_rate, uint16_t min_extranonce_size)
 {
     memset(m, 0, sizeof *m);
-    c->open_req_id                                  = c->next_req_id++;
-    m->msg_type                                     = SV2_FFI_MSG_OPEN_EXTENDED_MINING_CHANNEL;
-    m->u.open_extended_mining_channel.request_id    = c->open_req_id;
-    m->u.open_extended_mining_channel.user_identity = ffi_str_clamped(user);
-    m->u.open_extended_mining_channel.nominal_hash_rate =
-            nominal_hash_rate > 0.0f ? nominal_hash_rate : 1.0e12f;
+    c->open_req_id       = c->next_req_id++;
+    c->nominal_hash_rate = nominal_hash_rate > 0.0f ? nominal_hash_rate : 1.0e12f;
+    Sv2FfiBytes u        = ffi_str_clamped(user);
+    if (u.len > 0)
+        memcpy(c->user, u.data, u.len);
+    c->user[u.len]                                      = '\0';
+    m->msg_type                                         = SV2_FFI_MSG_OPEN_EXTENDED_MINING_CHANNEL;
+    m->u.open_extended_mining_channel.request_id        = c->open_req_id;
+    m->u.open_extended_mining_channel.user_identity     = u;
+    m->u.open_extended_mining_channel.nominal_hash_rate = c->nominal_hash_rate;
     memset(m->u.open_extended_mining_channel.max_target, 0xff, 32);
     m->u.open_extended_mining_channel.min_extranonce_size =
             min_extranonce_size ? min_extranonce_size : SV2_MIN_EXTRANONCE_SIZE;
@@ -270,113 +225,77 @@ static char *alloc_hex(const uint8_t *src, size_t len)
     return s;
 }
 
-static int activate_job_fields(sv2_client *c, uint32_t job_id, uint32_t version,
-        int version_rolling_allowed, const char *xnonce1, uint8_t merkle_count,
-        const uint8_t *merkle_bytes, const uint8_t *cb_prefix, size_t cb_prefix_len,
-        const uint8_t *cb_suffix, size_t cb_suffix_len, const uint8_t prev_hash[32], uint32_t nbits,
-        uint32_t ntime, int clean_jobs)
+static int activate_from_channel(sv2_client *c, int clean_jobs)
 {
-    if (merkle_count > SV2_MAX_MERKLE)
+    Sv2FfiChainTip tip;
+    if (sv2_ffi_client_extended_channel_chain_tip(c->ch, &tip) != SV2_FFI_OK)
         return -1;
+
+    uint8_t                 stack_buf[SV2_ACTIVE_JOB_STACKCAP];
+    uint8_t                *buf    = stack_buf;
+    uint32_t                needed = 0;
+    Sv2FfiClientExtendedJob aj;
+
+    int32_t rc = sv2_ffi_client_extended_channel_active_job(c->ch, &aj, stack_buf,
+            (uint32_t)sizeof stack_buf, &needed);
+    if (rc == SV2_FFI_ERR_OVERFLOW && needed > 0) {
+        buf = malloc(needed);
+        if (!buf)
+            return -1;
+        rc = sv2_ffi_client_extended_channel_active_job(c->ch, &aj, buf, needed, NULL);
+    }
+    if (rc != SV2_FFI_OK || aj.merkle_path_count > SV2_MAX_MERKLE ||
+            aj.extranonce_prefix.len > SV2_XNONCE_MAX) {
+        if (buf != stack_buf)
+            free(buf);
+        return -1;
+    }
 
     sv2_job nj;
     memset(&nj, 0, sizeof nj);
-    nj.job_id = job_id;
-    snprintf(nj.job_id_str, sizeof nj.job_id_str, "%u", job_id);
-    sv2_prevhash_to_sv1_hex(prev_hash, nj.prevhash);
-    snprintf(nj.version, sizeof nj.version, "%08x", version);
-    snprintf(nj.nbits, sizeof nj.nbits, "%08x", nbits);
-    snprintf(nj.ntime, sizeof nj.ntime, "%08x", ntime);
-    snprintf(nj.xnonce1, sizeof nj.xnonce1, "%s", xnonce1 ? xnonce1 : "");
+    nj.job_id = aj.job_id;
+    snprintf(nj.job_id_str, sizeof nj.job_id_str, "%u", aj.job_id);
+    sv2_prevhash_to_sv1_hex(tip.prev_hash, nj.prevhash);
+    snprintf(nj.version, sizeof nj.version, "%08x", aj.version);
+    snprintf(nj.nbits, sizeof nj.nbits, "%08x", tip.nbits);
+    snprintf(nj.ntime, sizeof nj.ntime, "%08x", aj.ntime_start);
+    if (aj.extranonce_prefix.len > 0)
+        hex_encode(nj.xnonce1, aj.extranonce_prefix.data, aj.extranonce_prefix.len);
+    else
+        nj.xnonce1[0] = '\0';
     nj.xnonce2_size = c->xnonce2_size;
-    nj.version_mask = (c->version_rolling && version_rolling_allowed) ? SV2_VERSION_MASK_MAX : 0u;
-    memcpy(nj.target_be, c->target_be, 32);
-    nj.difficulty = c->difficulty;
-    nj.clean_jobs = clean_jobs;
+    nj.version_mask = (c->version_rolling && aj.version_rolling_allowed) ? SV2_VERSION_MASK_MAX :
+                                                                           0u;
+    nj.difficulty   = sv2_target_le_to_be_and_diff(aj.target, nj.target_be);
+    nj.clean_jobs   = clean_jobs;
 
-    nj.coinb1 = alloc_hex(cb_prefix, cb_prefix_len);
-    nj.coinb2 = alloc_hex(cb_suffix, cb_suffix_len);
+    nj.coinb1 = alloc_hex(aj.coinbase_tx_prefix.data, aj.coinbase_tx_prefix.len);
+    nj.coinb2 = alloc_hex(aj.coinbase_tx_suffix.data, aj.coinbase_tx_suffix.len);
     if (!nj.coinb1 || !nj.coinb2) {
         free_job(&nj);
+        if (buf != stack_buf)
+            free(buf);
         return -1;
     }
 
-    nj.n_merkle = merkle_count;
-    for (size_t i = 0; i < merkle_count; i++) {
-        nj.merkle[i] = alloc_hex(merkle_bytes + i * 32u, 32u);
+    nj.n_merkle = aj.merkle_path_count;
+    for (size_t i = 0; i < aj.merkle_path_count; i++) {
+        nj.merkle[i] = alloc_hex(aj.merkle_path.data + i * 32u, 32u);
         if (!nj.merkle[i]) {
             nj.n_merkle = i;
             free_job(&nj);
+            if (buf != stack_buf)
+                free(buf);
             return -1;
         }
     }
+    if (buf != stack_buf)
+        free(buf);
 
     free_job(&c->job);
     c->job     = nj;
     c->has_job = 1;
     c->state   = SV2_MINING;
-    return 0;
-}
-
-static int store_future_job(sv2_client *c, const Sv2FfiNewExtendedMiningJob *j)
-{
-    int slot = -1;
-    for (int i = 0; i < SV2_FUTURE_JOBS_MAX; i++) {
-        if (c->future_jobs[i].in_use && c->future_jobs[i].job_id == j->job_id) {
-            slot = i;
-            break;
-        }
-        if (!c->future_jobs[i].in_use && slot < 0)
-            slot = i;
-    }
-    if (slot < 0) {
-        slot = 0;
-        for (int i = 1; i < SV2_FUTURE_JOBS_MAX; i++) {
-            if ((int32_t)(c->future_jobs[i].seq_order - c->future_jobs[slot].seq_order) < 0)
-                slot = i;
-        }
-    }
-
-    sv2_future_job nf;
-    memset(&nf, 0, sizeof nf);
-    nf.in_use                  = 1;
-    nf.seq_order               = ++c->future_age;
-    nf.job_id                  = j->job_id;
-    nf.version                 = j->version;
-    nf.version_rolling_allowed = j->version_rolling_allowed ? 1 : 0;
-    snprintf(nf.xnonce1, sizeof nf.xnonce1, "%s", c->xnonce1);
-    nf.merkle_path_count = j->merkle_path_count;
-
-    size_t mp_len = (size_t)j->merkle_path_count * 32u;
-    if (mp_len > 0) {
-        nf.merkle_path = malloc(mp_len);
-        if (!nf.merkle_path) {
-            free_future_slot(&nf);
-            return -1;
-        }
-        memcpy(nf.merkle_path, j->merkle_path.data, mp_len);
-    }
-    if (j->coinbase_tx_prefix.len > 0) {
-        nf.coinbase_prefix = malloc(j->coinbase_tx_prefix.len);
-        if (!nf.coinbase_prefix) {
-            free_future_slot(&nf);
-            return -1;
-        }
-        memcpy(nf.coinbase_prefix, j->coinbase_tx_prefix.data, j->coinbase_tx_prefix.len);
-        nf.coinbase_prefix_len = j->coinbase_tx_prefix.len;
-    }
-    if (j->coinbase_tx_suffix.len > 0) {
-        nf.coinbase_suffix = malloc(j->coinbase_tx_suffix.len);
-        if (!nf.coinbase_suffix) {
-            free_future_slot(&nf);
-            return -1;
-        }
-        memcpy(nf.coinbase_suffix, j->coinbase_tx_suffix.data, j->coinbase_tx_suffix.len);
-        nf.coinbase_suffix_len = j->coinbase_tx_suffix.len;
-    }
-
-    free_future_slot(&c->future_jobs[slot]);
-    c->future_jobs[slot] = nf;
     return 0;
 }
 
@@ -437,25 +356,42 @@ int sv2_handle_msg(sv2_client *c, const Sv2FfiMessage *m, sv2_event *ev)
                 &m->u.open_extended_mining_channel_success;
         if (s->request_id != c->open_req_id)
             return 0;
-        if (s->extranonce_prefix.len > SV2_XNONCE_MAX || s->extranonce_size == 0 ||
-                s->extranonce_size > SV2_XNONCE_MAX ||
-                s->extranonce_prefix.len + s->extranonce_size > SV2_XNONCE_MAX ||
-                target_is_zero(s->target)) {
-            snprintf(c->err_msg, sizeof c->err_msg, "invalid open-extended-channel parameters");
-            ev->type    = SV2_EV_ERROR;
-            ev->err_msg = c->err_msg;
+        if (s->extranonce_size == 0) {
+            fail_ev(c, ev, "invalid open-extended-channel parameters");
             return -1;
         }
+        Sv2FfiClientChannelOpen co = {
+            .channel_id         = s->channel_id,
+            .user_identity      = ffi_str_clamped(c->user),
+            .nominal_hash_rate  = c->nominal_hash_rate,
+            .target             = s->target,
+            .extranonce_prefix  = s->extranonce_prefix,
+            .extranonce_size    = s->extranonce_size,
+            .max_past_jobs      = 0,
+            .no_version_rolling = !c->version_rolling,
+        };
+        int32_t                             st = 0;
+        struct Sv2FfiClientExtendedChannel *ch = sv2_ffi_client_extended_channel_new(&co, &st);
+        if (!ch && st == SV2_FFI_ERR_INVALID) {
+            co.user_identity.data = NULL;
+            co.user_identity.len  = 0;
+            ch                    = sv2_ffi_client_extended_channel_new(&co, &st);
+        }
+        if (!ch) {
+            fail_ev(c, ev, "invalid open-extended-channel parameters");
+            return -1;
+        }
+        sv2_ffi_client_extended_channel_free(c->ch);
+        c->ch               = ch;
         c->channel_id       = s->channel_id;
         c->group_channel_id = s->group_channel_id;
         c->has_group        = 1;
-        memcpy(c->target_le, s->target, 32);
-        c->difficulty        = sv2_target_le_to_be_and_diff(c->target_le, c->target_be);
-        c->xnonce_prefix_len = s->extranonce_prefix.len;
-        if (c->xnonce_prefix_len > 0)
-            memcpy(c->xnonce_prefix, s->extranonce_prefix.data, c->xnonce_prefix_len);
-        hex_encode(c->xnonce1, c->xnonce_prefix, c->xnonce_prefix_len);
-        c->xnonce2_size = (int)s->extranonce_size;
+        c->difficulty       = sv2_target_le_to_be_and_diff(s->target, c->target_be);
+        if (s->extranonce_prefix.len > 0)
+            hex_encode(c->xnonce1, s->extranonce_prefix.data, s->extranonce_prefix.len);
+        else
+            c->xnonce1[0] = '\0';
+        c->xnonce2_size = (int)sv2_ffi_client_extended_channel_rollable_extranonce_size(ch);
         c->state        = SV2_OPEN;
         ev->type        = SV2_EV_CHANNEL_OPEN;
         return 0;
@@ -488,129 +424,137 @@ int sv2_handle_msg(sv2_client *c, const Sv2FfiMessage *m, sv2_event *ev)
     }
 
     case SV2_FFI_MSG_NEW_EXTENDED_MINING_JOB: {
-        if (c->state < SV2_OPEN)
+        if (c->state < SV2_OPEN || !c->ch)
             return 0;
         const Sv2FfiNewExtendedMiningJob *j = &m->u.new_extended_mining_job;
         if (!channel_matches_job_or_tip(c, j->channel_id))
             return 0;
         if (j->merkle_path_count > SV2_MAX_MERKLE ||
                 j->merkle_path.len != (uint32_t)j->merkle_path_count * 32u) {
-            snprintf(c->err_msg, sizeof c->err_msg, "malformed merkle path");
-            ev->type    = SV2_EV_ERROR;
-            ev->err_msg = c->err_msg;
+            fail_ev(c, ev, "malformed merkle path");
             return 0;
         }
         if (!j->has_ntime_start) {
-            if (store_future_job(c, j) != 0) {
-                snprintf(c->err_msg, sizeof c->err_msg, "out of memory caching future job");
-                ev->type    = SV2_EV_ERROR;
-                ev->err_msg = c->err_msg;
+            if (sv2_ffi_client_extended_channel_on_new_extended_mining_job(c->ch, j) != SV2_FFI_OK)
+                fail_ev(c, ev, "invalid future extended job");
+            return 0;
+        }
+        int clean = 0;
+        if (c->has_pending_tip) {
+            if (j->ntime_start < c->pending_tip.ntime_start) {
+                fail_ev(c, ev, "job ntime_start below chain tip");
+                return 0;
             }
+            Sv2FfiNewExtendedMiningJob mj  = *j;
+            mj.has_ntime_start             = false;
+            mj.ntime_start                 = 0;
+            Sv2FfiSetNewPrevHashMining snp = {
+                .channel_id  = j->channel_id,
+                .job_id      = j->job_id,
+                .ntime_start = c->pending_tip.ntime_start,
+                .nbits       = c->pending_tip.nbits,
+            };
+            memcpy(snp.prev_hash, c->pending_tip.prev_hash, 32);
+            if (sv2_ffi_client_extended_channel_on_new_extended_mining_job(c->ch, &mj) !=
+                            SV2_FFI_OK ||
+                    sv2_ffi_client_extended_channel_on_set_new_prev_hash(c->ch, &snp) !=
+                            SV2_FFI_OK ||
+                    (j->ntime_start != c->pending_tip.ntime_start &&
+                            sv2_ffi_client_extended_channel_on_new_extended_mining_job(c->ch, j) !=
+                                    SV2_FFI_OK)) {
+                fail_ev(c, ev, "invalid active extended job");
+                return 0;
+            }
+            c->has_pending_tip = 0;
+            clean              = 1;
+        } else {
+            if (sv2_ffi_client_extended_channel_on_new_extended_mining_job(c->ch, j) !=
+                    SV2_FFI_OK) {
+                fail_ev(c, ev, "invalid active extended job");
+                return 0;
+            }
+            Sv2FfiChainTip tip;
+            if (sv2_ffi_client_extended_channel_chain_tip(c->ch, &tip) != SV2_FFI_OK)
+                return 0;
+        }
+        if (activate_from_channel(c, clean) != 0) {
+            if (clean)
+                c->has_pending_tip = 1;
+            fail_ev(c, ev, "out of memory activating job");
             return 0;
         }
-        if (!c->has_tip)
-            return 0;
-        if (activate_job_fields(c, j->job_id, j->version, j->version_rolling_allowed ? 1 : 0,
-                    c->xnonce1, j->merkle_path_count, j->merkle_path.data,
-                    j->coinbase_tx_prefix.data, j->coinbase_tx_prefix.len,
-                    j->coinbase_tx_suffix.data, j->coinbase_tx_suffix.len, c->tip_prev_hash,
-                    c->tip_nbits, j->ntime_start, c->clean_next_job) != 0) {
-            snprintf(c->err_msg, sizeof c->err_msg, "out of memory activating job");
-            ev->type    = SV2_EV_ERROR;
-            ev->err_msg = c->err_msg;
-            return 0;
-        }
-        c->clean_next_job = 0;
-        ev->type          = SV2_EV_JOB;
+        ev->type = SV2_EV_JOB;
         return 0;
     }
 
     case SV2_FFI_MSG_SET_NEW_PREV_HASH_MINING: {
-        if (c->state < SV2_OPEN)
+        if (c->state < SV2_OPEN || !c->ch)
             return 0;
         const Sv2FfiSetNewPrevHashMining *p = &m->u.set_new_prev_hash_mining;
         if (!channel_matches_job_or_tip(c, p->channel_id))
             return 0;
-        memcpy(c->tip_prev_hash, p->prev_hash, 32);
-        c->tip_nbits = p->nbits;
-        c->tip_ntime = p->ntime_start;
-        c->has_tip   = 1;
-
-        int hit = -1;
-        for (int i = 0; i < SV2_FUTURE_JOBS_MAX; i++) {
-            if (c->future_jobs[i].in_use && c->future_jobs[i].job_id == p->job_id) {
-                hit = i;
-                break;
-            }
+        memcpy(c->pending_tip.prev_hash, p->prev_hash, 32);
+        c->pending_tip.nbits       = p->nbits;
+        c->pending_tip.ntime_start = p->ntime_start;
+        if (sv2_ffi_client_extended_channel_on_set_new_prev_hash(c->ch, p) != SV2_FFI_OK) {
+            c->has_pending_tip = 1;
+            return 0;
         }
-        if (hit >= 0) {
-            const sv2_future_job *f = &c->future_jobs[hit];
-            int rc = activate_job_fields(c, f->job_id, f->version, f->version_rolling_allowed,
-                    f->xnonce1, f->merkle_path_count, f->merkle_path, f->coinbase_prefix,
-                    f->coinbase_prefix_len, f->coinbase_suffix, f->coinbase_suffix_len,
-                    p->prev_hash, p->nbits, p->ntime_start, 1);
-            clear_future_jobs(c);
-            if (rc != 0) {
-                c->clean_next_job = 1;
-                snprintf(c->err_msg, sizeof c->err_msg, "out of memory activating future job");
-                ev->type    = SV2_EV_ERROR;
-                ev->err_msg = c->err_msg;
-                return 0;
-            }
-            c->clean_next_job = 0;
-            ev->type          = SV2_EV_JOB;
-        } else {
-            c->clean_next_job = 1;
-            clear_future_jobs(c);
+        c->has_pending_tip = 0;
+        if (activate_from_channel(c, 1) != 0) {
+            c->has_pending_tip = 1;
+            fail_ev(c, ev, "out of memory activating future job");
+            return 0;
         }
+        ev->type = SV2_EV_JOB;
         return 0;
     }
 
     case SV2_FFI_MSG_SET_TARGET: {
-        if (c->state < SV2_OPEN)
+        if (c->state < SV2_OPEN || !c->ch)
             return 0;
         const Sv2FfiSetTarget *t = &m->u.set_target;
         if (t->channel_id != c->channel_id)
             return 0;
-        if (target_is_zero(t->target)) {
-            snprintf(c->err_msg, sizeof c->err_msg, "zero target ignored");
-            ev->type    = SV2_EV_ERROR;
-            ev->err_msg = c->err_msg;
+        if (sv2_ffi_client_extended_channel_set_target(c->ch, t->target) != SV2_FFI_OK) {
+            fail_ev(c, ev, "zero target ignored");
             return 0;
         }
-        memcpy(c->target_le, t->target, 32);
-        c->difficulty = sv2_target_le_to_be_and_diff(c->target_le, c->target_be);
+        c->difficulty = sv2_target_le_to_be_and_diff(t->target, c->target_be);
         ev->type      = SV2_EV_SET_TARGET;
         return 0;
     }
 
     case SV2_FFI_MSG_SET_EXTRANONCE_PREFIX: {
-        if (c->state < SV2_OPEN)
+        if (c->state < SV2_OPEN || !c->ch)
             return 0;
         const Sv2FfiSetExtranoncePrefix *e = &m->u.set_extranonce_prefix;
         if (e->channel_id != c->channel_id)
             return 0;
-        if (e->extranonce_prefix.len > SV2_XNONCE_MAX ||
-                e->extranonce_prefix.len + (uint32_t)c->xnonce2_size > SV2_XNONCE_MAX) {
-            snprintf(c->err_msg, sizeof c->err_msg, "extranonce prefix too long");
-            ev->type    = SV2_EV_ERROR;
-            ev->err_msg = c->err_msg;
+        if (sv2_ffi_client_extended_channel_set_extranonce_prefix(c->ch, e->extranonce_prefix.data,
+                    e->extranonce_prefix.len) != SV2_FFI_OK) {
+            fail_ev(c, ev, "extranonce prefix too long");
             return 0;
         }
-        c->xnonce_prefix_len = e->extranonce_prefix.len;
-        if (c->xnonce_prefix_len > 0)
-            memcpy(c->xnonce_prefix, e->extranonce_prefix.data, c->xnonce_prefix_len);
-        hex_encode(c->xnonce1, c->xnonce_prefix, c->xnonce_prefix_len);
+        if (e->extranonce_prefix.len > 0)
+            hex_encode(c->xnonce1, e->extranonce_prefix.data, e->extranonce_prefix.len);
+        else
+            c->xnonce1[0] = '\0';
         ev->type = SV2_EV_SET_EXTRANONCE_PREFIX;
         return 0;
     }
 
     case SV2_FFI_MSG_SUBMIT_SHARES_SUCCESS: {
-        if (c->state < SV2_OPEN)
+        if (c->state < SV2_OPEN || !c->ch)
             return 0;
         const Sv2FfiSubmitSharesSuccess *s = &m->u.submit_shares_success;
         if (s->channel_id != c->channel_id)
             return 0;
+        (void)sv2_ffi_client_extended_channel_on_share_acknowledgement(c->ch,
+                s->new_submits_accepted_count, s->new_shares_sum);
+        Sv2FfiClientShareAccounting acc;
+        if (sv2_ffi_client_extended_channel_share_accounting(c->ch, &acc) == SV2_FFI_OK)
+            c->accepted = acc.acknowledged_shares;
         double sum = 0.0;
         for (int i = 0; i < SV2_INFLIGHT_MAX; i++) {
             if (c->inflight[i].active &&
@@ -619,7 +563,6 @@ int sv2_handle_msg(sv2_client *c, const Sv2FfiMessage *m, sv2_event *ev)
                 c->inflight[i].active = 0;
             }
         }
-        c->accepted += s->new_submits_accepted_count;
         ev->type           = SV2_EV_SUBMIT_SUCCESS;
         ev->seq_num        = s->last_sequence_number;
         ev->accepted_count = s->new_submits_accepted_count;
@@ -629,11 +572,16 @@ int sv2_handle_msg(sv2_client *c, const Sv2FfiMessage *m, sv2_event *ev)
     }
 
     case SV2_FFI_MSG_SUBMIT_SHARES_ERROR: {
-        if (c->state < SV2_OPEN)
+        if (c->state < SV2_OPEN || !c->ch)
             return 0;
         const Sv2FfiSubmitSharesError *e = &m->u.submit_shares_error;
         if (e->channel_id != c->channel_id)
             return 0;
+        (void)sv2_ffi_client_extended_channel_on_share_rejection(c->ch, e->error_code.data,
+                e->error_code.len);
+        Sv2FfiClientShareAccounting acc;
+        if (sv2_ffi_client_extended_channel_share_accounting(c->ch, &acc) == SV2_FFI_OK)
+            c->rejected = acc.shares_rejected;
         double d = 0.0;
         for (int i = 0; i < SV2_INFLIGHT_MAX; i++) {
             if (c->inflight[i].active && c->inflight[i].seq_num == e->sequence_number) {
@@ -642,7 +590,6 @@ int sv2_handle_msg(sv2_client *c, const Sv2FfiMessage *m, sv2_event *ev)
                 break;
             }
         }
-        c->rejected++;
         copy_ffi_err(c->err_msg, sizeof c->err_msg, e->error_code);
         ev->type         = SV2_EV_SUBMIT_ERROR;
         ev->seq_num      = e->sequence_number;

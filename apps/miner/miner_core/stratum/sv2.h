@@ -13,7 +13,8 @@
 
 /*
  * Stratum V2 Mining Protocol Extended Channel client state machine.
- * Pure protocol logic (no sockets or threads); driven by sv2_net.c.
+ * Pure protocol logic (no sockets or threads) backed by Sv2FfiClientExtendedChannel;
+ * driven by sv2_net.c.
  */
 #ifndef SV2_H
 #define SV2_H
@@ -38,11 +39,11 @@
 /* BIP-320 general-purpose version-rolling bits (13..28) */
 #define SV2_VERSION_MASK_MAX 0x1fffe000u
 
+#define SV2_STR0_255_MAX        255u
 #define SV2_MIN_EXTRANONCE_SIZE 4u /* requested rollable extranonce bytes */
 #define SV2_XNONCE_MAX          32 /* SV2 spec maximum extranonce bytes */
 #define SV2_XNONCE1_HEX_MAX     (SV2_XNONCE_MAX * 2 + 1)
 #define SV2_MAX_MERKLE          32 /* merkle branches per job, count */
-#define SV2_FUTURE_JOBS_MAX     16 /* cached future jobs awaiting SetNewPrevHash */
 #define SV2_INFLIGHT_MAX        64 /* tracked in-flight share submits */
 #define SV2_ERR_MAX             96 /* pool error / close reason text, bytes */
 
@@ -54,21 +55,6 @@ typedef enum {
     SV2_OPEN,
     SV2_MINING,
 } sv2_state;
-
-typedef struct {
-    int      in_use;
-    uint32_t seq_order;
-    uint32_t job_id;
-    uint32_t version;
-    int      version_rolling_allowed;
-    char     xnonce1[SV2_XNONCE1_HEX_MAX];
-    uint8_t  merkle_path_count;
-    uint8_t *merkle_path;
-    uint8_t *coinbase_prefix;
-    uint32_t coinbase_prefix_len;
-    uint8_t *coinbase_suffix;
-    uint32_t coinbase_suffix_len;
-} sv2_future_job;
 
 /* Active SV2 extended job converted to hex fields for core_miner / work.c */
 typedef struct {
@@ -121,31 +107,26 @@ typedef struct {
 } sv2_event;
 
 typedef struct {
-    sv2_state          state;
-    uint32_t           next_req_id;
-    uint32_t           open_req_id;
-    uint32_t           channel_id;
-    uint32_t           group_channel_id;
-    int                has_group;
-    uint32_t           client_flags;
-    uint32_t           server_flags;
-    int                no_vroll;       /* input: omit REQUIRES_VERSION_ROLLING */
+    sv2_state                           state;
+    struct Sv2FfiClientExtendedChannel *ch;
+    uint32_t                            next_req_id;
+    uint32_t                            open_req_id;
+    uint32_t                            channel_id;
+    uint32_t                            group_channel_id;
+    int                                 has_group;
+    uint32_t                            client_flags;
+    uint32_t                            server_flags;
+    int                                 no_vroll; /* input: omit REQUIRES_VERSION_ROLLING */
     int                retry_no_vroll; /* output: server refused REQUIRES_VERSION_ROLLING */
     int                version_rolling;
-    uint8_t            target_le[32];
+    char               user[SV2_STR0_255_MAX + 1u];
+    float              nominal_hash_rate;
     uint8_t            target_be[32];
     double             difficulty;
-    uint8_t            xnonce_prefix[SV2_XNONCE_MAX];
-    size_t             xnonce_prefix_len;
     char               xnonce1[SV2_XNONCE1_HEX_MAX];
     int                xnonce2_size;
-    int                has_tip;
-    int                clean_next_job; /* latched when SetNewPrevHash has no cached future job */
-    uint8_t            tip_prev_hash[32];
-    uint32_t           tip_nbits;
-    uint32_t           tip_ntime;
-    sv2_future_job     future_jobs[SV2_FUTURE_JOBS_MAX];
-    uint32_t           future_age;
+    int                has_pending_tip; /* SetNewPrevHash missed future queue */
+    Sv2FfiChainTip     pending_tip;
     sv2_job            job;
     int                has_job;
     sv2_inflight_entry inflight[SV2_INFLIGHT_MAX];

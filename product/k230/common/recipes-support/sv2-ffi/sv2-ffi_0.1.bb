@@ -19,7 +19,7 @@ LIC_FILES_CHKSUM = " \
     file://LICENSE-APACHE;md5=86d3f3a95c324c9479bd8986968f4327 \
 "
 
-SRCREV = "9fe065349220bd2a60b0e295f0b0c9ed2afc20d5"
+SRCREV = "3ac5f2af025395b0d3d6af621e34121d9e009f2c"
 SRC_URI = "git://github.com/stratum-mining/sv2-ffi.git;protocol=https;branch=main"
 S = "${WORKDIR}/git"
 B = "${WORKDIR}/build"

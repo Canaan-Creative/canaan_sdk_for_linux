@@ -395,7 +395,7 @@ static void *mock_srv_thread(void *arg_)
 
     /* Mode 2: Full SRI Sv2FfiExtendedChannel server */
     static const uint8_t       local_pfx[2] = { 0xca, 0xfe };
-    Sv2FfiExtranonceAllocator *alloc        = sv2_ffi_extranonce_allocator_new(local_pfx, 2, 8, 64);
+    Sv2FfiExtranonceAllocator *alloc = sv2_ffi_extranonce_allocator_new(local_pfx, 2, 8, 1024);
     if (!alloc)
         goto done;
 
@@ -922,6 +922,11 @@ static void test_full_mining_roundtrip(void)
     CHECK(mc.close_n == 1 && strcmp(mc.close_reason, "test-done") == 0,
             "CloseChannel decoded (%d: %s)", mc.close_n, mc.close_reason);
     CHECK(sv2_clear_inflight(&c, NULL) == 0, "all inflight shares accounted for");
+    Sv2FfiClientShareAccounting cli_acc;
+    CHECK(sv2_ffi_client_extended_channel_share_accounting(c.ch, &cli_acc) == SV2_FFI_OK &&
+                    cli_acc.acknowledged_shares == 2 && cli_acc.shares_rejected == 1,
+            "Sv2FfiClientExtendedChannel share accounting ack=%u rej=%u",
+            cli_acc.acknowledged_shares, cli_acc.shares_rejected);
 
     sv2_free(&c);
     sv2_transport_close(&t);
@@ -1051,8 +1056,24 @@ static void test_future_prefix_and_prevhash_miss(void)
     CHECK(strcmp(c.job.xnonce1, "aabbccdd") == 0 && c.job.clean_jobs == 1,
             "future job kept captured xnonce1 (%s) and clean_jobs=%d", c.job.xnonce1,
             c.job.clean_jobs);
+    sv2_submit_req             req100;
+    uint8_t                    sh_hash[32];
+    Sv2FfiSubmitSharesExtended ffi_sh;
+    CHECK(mine_one_share(&c.job, 7, 0x00018000u, &req100) == 0, "mined share on job 100");
+    memset(&ffi_sh, 0, sizeof ffi_sh);
+    ffi_sh.channel_id      = 10;
+    ffi_sh.sequence_number = 1;
+    ffi_sh.job_id          = req100.job_id;
+    ffi_sh.nonce           = req100.nonce;
+    ffi_sh.ntime           = req100.ntime;
+    ffi_sh.version         = req100.version;
+    ffi_sh.extranonce.data = req100.extranonce;
+    ffi_sh.extranonce.len  = req100.extranonce_len;
+    int32_t vr100          = sv2_ffi_client_extended_channel_validate_share(c.ch, &ffi_sh, sh_hash);
+    CHECK(vr100 == SV2_FFI_SHARE_VALID || vr100 == SV2_FFI_SHARE_BLOCK,
+            "client channel validated share under captured prefix (vr=%d)", (int)vr100);
 
-    /* SetNewPrevHash miss (job_id 999 not cached) latches clean_next_job = 1 */
+    /* SetNewPrevHash miss (job_id 999 not cached) latches pending tip */
     memset(&m, 0, sizeof m);
     m.msg_type                                = SV2_FFI_MSG_SET_NEW_PREV_HASH_MINING;
     m.u.set_new_prev_hash_mining.channel_id   = 1;
@@ -1080,6 +1101,19 @@ static void test_future_prefix_and_prevhash_miss(void)
     CHECK(strcmp(c.job.xnonce1, "11223344") == 0 && c.job.clean_jobs == 1,
             "job 101 uses rotated prefix (%s) and latched clean_jobs=%d", c.job.xnonce1,
             c.job.clean_jobs);
+    sv2_submit_req req101;
+    CHECK(mine_one_share(&c.job, 9, 0x00024000u, &req101) == 0, "mined share on job 101");
+    ffi_sh.sequence_number = 2;
+    ffi_sh.job_id          = req101.job_id;
+    ffi_sh.nonce           = req101.nonce;
+    ffi_sh.ntime           = req101.ntime;
+    ffi_sh.version         = req101.version;
+    ffi_sh.extranonce.data = req101.extranonce;
+    ffi_sh.extranonce.len  = req101.extranonce_len;
+    int32_t vr101          = sv2_ffi_client_extended_channel_validate_share(c.ch, &ffi_sh, sh_hash);
+    CHECK(vr101 == SV2_FFI_SHARE_VALID || vr101 == SV2_FFI_SHARE_BLOCK,
+            "client channel validated share after prevhash miss + rotated prefix (vr=%d)",
+            (int)vr101);
 
     /* Next non-future job 102 on same tip should have clean_jobs=0 */
     m.u.new_extended_mining_job.job_id      = 102;
