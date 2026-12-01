@@ -153,6 +153,35 @@ target_include_directories(mc_core PUBLIC
     ${M}/common/proto ${M}/hal)
 target_link_libraries(mc_core PUBLIC mc_cfg mc_common mc_hal pthread)
 
+option(ENABLE_SV2 "Enable native Stratum V2 client via sv2-ffi" OFF)
+set(SV2_FFI_PREFIX "" CACHE PATH "Prefix containing include/sv2_ffi.h and lib/libsv2_ffi.a")
+if(ENABLE_SV2)
+    if(SV2_FFI_PREFIX)
+        find_path(SV2_FFI_INCLUDE_DIR sv2_ffi.h
+            PATHS "${SV2_FFI_PREFIX}/include" NO_DEFAULT_PATH NO_CMAKE_FIND_ROOT_PATH)
+        find_library(SV2_FFI_LIBRARY sv2_ffi
+            PATHS "${SV2_FFI_PREFIX}/lib" NO_DEFAULT_PATH NO_CMAKE_FIND_ROOT_PATH)
+        if(NOT SV2_FFI_INCLUDE_DIR OR NOT SV2_FFI_LIBRARY)
+            message(FATAL_ERROR "ENABLE_SV2: sv2_ffi not found under SV2_FFI_PREFIX=${SV2_FFI_PREFIX}")
+        endif()
+        target_include_directories(mc_core PUBLIC "${SV2_FFI_INCLUDE_DIR}")
+        if(APPLE)
+            target_link_libraries(mc_core PUBLIC "${SV2_FFI_LIBRARY}" m iconv)
+        else()
+            target_link_libraries(mc_core PUBLIC "${SV2_FFI_LIBRARY}" m dl)
+        endif()
+    else()
+        find_package(PkgConfig REQUIRED)
+        pkg_check_modules(SV2_FFI REQUIRED IMPORTED_TARGET sv2_ffi)
+        target_link_libraries(mc_core PUBLIC PkgConfig::SV2_FFI)
+    endif()
+    target_sources(mc_core PRIVATE
+        miner_core/stratum/sv2.c
+        miner_core/stratum/sv2_net.c)
+    target_compile_definitions(mc_core PUBLIC HAVE_SV2=1)
+    target_compile_options(mc_core PRIVATE -ffunction-sections -fdata-sections)
+endif()
+
 add_library(mc_mgmt STATIC
     miner_mgmt/framework.c miner_mgmt/ctrl/thermal.c
     miner_mgmt/ctrl/fan_pid.c miner_mgmt/ctrl/fan_health.c
@@ -206,6 +235,13 @@ target_include_directories(core_miner PRIVATE ${M}/app ${M}/common/proto
     miner_mgmt/ctrl)
 target_link_libraries(core_miner PRIVATE mc_core mc_cfg mc_mgmt_shared mc_ctrl_args osif mc_common
     mc_hal OpenSSL::Crypto)
+if(ENABLE_SV2)
+    if(APPLE)
+        target_link_options(core_miner PRIVATE -Wl,-dead_strip)
+    else()
+        target_link_options(core_miner PRIVATE -Wl,--gc-sections)
+    endif()
+endif()
 set(PIC_VERIFY_PUBKEY_PEM "" CACHE FILEPATH
     "API verify key: PEM public key core_miner verifies activation and wallpaper signatures with; empty keeps the key in app/core_sigverify.c")
 if(PIC_VERIFY_PUBKEY_PEM)

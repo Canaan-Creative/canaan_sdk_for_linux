@@ -72,6 +72,14 @@ fi
 LVGL_ARGS=()
 [ -z "${LVGL_SOURCE_DIR:-}" ] || LVGL_ARGS=(-DFETCHCONTENT_SOURCE_DIR_LVGL="$LVGL_SOURCE_DIR")
 
+# Stratum V2 host tests: enabled when SV2_FFI_PREFIX is set (or pkg-config finds sv2_ffi).
+SV2_ARGS=()
+if [ -n "${SV2_FFI_PREFIX:-}" ]; then
+    SV2_ARGS=(-DENABLE_SV2=ON -DSV2_FFI_PREFIX="$SV2_FFI_PREFIX")
+elif command -v pkg-config >/dev/null 2>&1 && pkg-config --exists sv2_ffi; then
+    SV2_ARGS=(-DENABLE_SV2=ON)
+fi
+
 # Per-suite configure/build/ctest logs, kept INSIDE the repo under
 # test/results/logs/ (gitignored, next to the JUnit result) —
 # never /tmp. A /tmp log is separated from the result it explains, and a /tmp *build*
@@ -179,7 +187,7 @@ tool_suite "shellcheck" "$HERE/shellcheck.sh"
 suite "common" common/tests
 suite "osif" osif -DOSIF_BUILD_TESTS=ON
 suite "hal" hal/tests
-suite "miner_core" miner_core/tests "${OSSL_ARGS[@]}"
+suite "miner_core" miner_core/tests "${OSSL_ARGS[@]}" "${SV2_ARGS[@]}"
 suite "miner_mgmt" miner_mgmt/tests "${OSSL_ARGS[@]}" "${LVGL_ARGS[@]}"
 suite "miner-web" ../miner-web/tests "${OSSL_ARGS[@]}"
 suite "harness" tests/harness
@@ -198,7 +206,7 @@ verify() {
         "${OSSL_ARGS[@]}" \
         -DBOARD_DESC="$SDK_ROOT/product/k230/$desc/conf/product/boardconf.ini" "$@"
 }
-verify nano3s miner/avalon-home/nano3s -DMINER_CORE_ONLY=ON
+verify nano3s miner/avalon-home/nano3s -DMINER_CORE_ONLY=ON "${SV2_ARGS[@]}"
 # The product must also build with an API plugin; tests/api_plugin_stub is
 # a minimal one.
 tool_suite "core_miner-plugin-stub" plugin_stub_build "$MINER/build/plugin-stub" "$MINER" \

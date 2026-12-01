@@ -18,7 +18,11 @@ set -euo pipefail
 HERE="$(cd "$(dirname "$0")" && pwd)"
 SDK_ROOT="$(cd "$HERE/.." && pwd)"
 IMAGE_REPO=canaan-linux-sdk-build
-IMAGE_TAG="$(cat "$HERE/Dockerfile" "$HERE/entrypoint.sh" | sha256sum | cut -c1-12)"
+if command -v sha256sum >/dev/null 2>&1; then
+    IMAGE_TAG="$(cat "$HERE/Dockerfile" "$HERE/entrypoint.sh" | sha256sum | cut -c1-12)"
+else
+    IMAGE_TAG="$(cat "$HERE/Dockerfile" "$HERE/entrypoint.sh" | shasum -a 256 | cut -c1-12)"
+fi
 IMAGE="${CANAAN_BUILD_IMAGE:-$IMAGE_REPO:$IMAGE_TAG}"
 
 if ! command -v docker >/dev/null 2>&1; then
@@ -26,9 +30,16 @@ if ! command -v docker >/dev/null 2>&1; then
     exit 1
 fi
 
+platform_flag=()
+case "$(uname -m)" in
+    x86_64|amd64) ;;
+    *) platform_flag=(--platform linux/amd64) ;;
+esac
+
 if ! docker image inspect "$IMAGE" >/dev/null 2>&1; then
     echo "==> building $IMAGE (first run downloads about 3 GB of toolchain)"
-    DOCKER_BUILDKIT=1 docker build --label "canaan.worktree=$SDK_ROOT" -t "$IMAGE" "$HERE"
+    DOCKER_BUILDKIT=1 docker build ${platform_flag[@]+"${platform_flag[@]}"} \
+        --label "canaan.worktree=$SDK_ROOT" -t "$IMAGE" "$HERE"
     if [ -z "${CANAAN_BUILD_IMAGE:-}" ]; then
         # docker rmi refuses an image a container still uses.
         docker image ls --filter "label=canaan.worktree=$SDK_ROOT" \
@@ -65,9 +76,10 @@ for path in ${CANAAN_EXTRA_LAYERS:-} \
 done
 
 # Default nofile and pids limits make pseudo fail with "Failed to spawn fakeroot worker".
-exec docker run --rm -i "${tty_flag[@]}" \
+exec docker run --rm -i ${platform_flag[@]+"${platform_flag[@]}"} \
+    ${tty_flag[@]+"${tty_flag[@]}"} \
     --ulimit nofile=1048576:1048576 --ulimit nproc=65535:65535 --pids-limit=-1 \
-    -v "$SDK_ROOT":"$SDK_ROOT" "${extra_mount[@]}" -w "$SDK_ROOT" \
+    -v "$SDK_ROOT":"$SDK_ROOT" ${extra_mount[@]+"${extra_mount[@]}"} -w "$SDK_ROOT" \
     -e HOST_UID="$(id -u)" -e HOST_GID="$(id -g)" -e SDK_ROOT="$SDK_ROOT" \
     -e CANAAN_IN_CONTAINER=1 \
     -e CANAAN_EXTRA_LAYERS -e AUP_SIGN_CMD -e AUP_VERIFY_KEY -e AUP_VER \

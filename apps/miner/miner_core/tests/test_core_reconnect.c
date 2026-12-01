@@ -111,12 +111,29 @@ int stratum_session_established(const sv1_client *c)
     (void)c;
     return g_established;
 }
+int stratum_parse_url_ex(const char *url, stratum_url_t *out)
+{
+    (void)url;
+    memset(out, 0, sizeof *out);
+    out->proto = STRATUM_PROTO_V1;
+    snprintf(out->host, sizeof out->host, "pool.test");
+    out->port = 3333;
+    return 0;
+}
 int stratum_parse_url(const char *url, char *host, size_t host_cap, int *port)
 {
     (void)url;
     snprintf(host, host_cap, "pool.test");
     *port = 3333;
     return 0;
+}
+int stratum_tcp_connect_fd(const char *host, int port, int *fd_out)
+{
+    (void)host;
+    (void)port;
+    if (fd_out)
+        *fd_out = -1;
+    return STRATUM_CONNECT_ERR;
 }
 int stratum_tcp_connect(stratum_transport *t, const char *host, int port)
 {

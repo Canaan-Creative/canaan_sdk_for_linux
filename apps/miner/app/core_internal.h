@@ -21,6 +21,9 @@
 #include "pool.h"
 #include "process_version.h"
 #include "stratum_net.h"
+#ifdef HAVE_SV2
+#include "sv2_net.h"
+#endif
 #include <pthread.h>
 #include <stdatomic.h>
 #include <stdint.h>
@@ -50,13 +53,25 @@ typedef struct {
 } submit_rec;
 
 struct core_stratum {
-    stratum_transport *t; /* transport, NULL without a session */
-    mc_pipeline       *pipe;
-    int                have_job;
-    int                user_drop; /* session closed by a pool command */
-    pthread_mutex_t    lock;      /* guards the members above, g_ring, g_job_seq and g_dead_seq */
-    pthread_mutex_t    send;      /* submit send lock */
+    stratum_transport *t; /* SV1 transport, NULL without an SV1 session */
+#ifdef HAVE_SV2
+    sv2_transport *sv2_t; /* SV2 transport, NULL without an SV2 session */
+#endif
+    mc_pipeline    *pipe;
+    int             have_job;
+    int             user_drop; /* session closed by a pool command */
+    pthread_mutex_t lock;      /* guards the members above, g_ring, g_job_seq and g_dead_seq */
+    pthread_mutex_t send;      /* submit send lock */
 };
+
+static inline int core_stratum_connected(const struct core_stratum *s)
+{
+#ifdef HAVE_SV2
+    return s->t != NULL || s->sv2_t != NULL;
+#else
+    return s->t != NULL;
+#endif
+}
 
 struct core_pool_pub {
     char url[POOL_URL_MAX], user[POOL_USER_MAX], pass[POOL_PASS_MAX];
@@ -95,6 +110,10 @@ typedef struct {
     int      xnonce2_size; /* extranonce2 size, bytes */
     uint8_t  hdr[80];      /* block header template */
     int      hdr_ok;
+    int      is_sv2;            /* 1 if job came from a Stratum V2 extended channel */
+    uint32_t sv2_job_id;        /* SV2 numeric job_id */
+    uint8_t  sv2_target_be[32]; /* exact 256-bit big-endian SV2 share target */
+    double   sv2_diff;          /* exact difficulty derived from sv2_target_be */
     char     version[16], prevhash[72], nbits[16], ntime[16]; /* notify fields, hex */
     /* extranonce1 and version mask hex, job id, difficulty */
     char xnonce1[68], mask[16], job_id[72], diff[32];

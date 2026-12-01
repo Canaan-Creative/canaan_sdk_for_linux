@@ -1667,6 +1667,12 @@ int main(void)
         CHECK(gethostname(self, sizeof self - 1) == 0 && self[0] &&
                         !web_request_refused(self, NULL, NULL, 0),
                 "Host equal to the device host name -> allowed");
+        if (self[0] && strlen(self) + 12 < sizeof self) {
+            char self_local[272];
+            snprintf(self_local, sizeof self_local, "%s.local:8443", self);
+            CHECK(!web_request_refused(self_local, NULL, NULL, 0),
+                    "Host equal to <device-hostname>.local:8443 -> allowed");
+        }
     }
 
     {

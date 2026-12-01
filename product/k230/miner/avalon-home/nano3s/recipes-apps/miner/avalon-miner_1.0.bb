@@ -25,7 +25,7 @@ inherit externalsrc pkgconfig
 EXTERNALSRC = "${CANAAN_SDK_ROOT}/apps/miner"
 EXTERNALSRC_BUILD = "${WORKDIR}/build"
 
-DEPENDS = "libubootenv glib-2.0 openssl lvgl"
+DEPENDS = "libubootenv glib-2.0 openssl lvgl sv2-ffi"
 RDEPENDS:${PN} = "libubootenv libubootenv-bin bluez5 dbus libcrypto lvgl mtd-utils-ubifs"
 
 CANAAN_FW_TYPE ?= "Debug"
@@ -73,6 +73,7 @@ do_compile() {
     cmake ${S} -B ${B} ${TC} \
         -DFW_TYPE="${CANAAN_FW_TYPE}" -DFW_VERSION=${FW_VERSION} \
         -DMINER_BUILD_REV=${MINER_BUILD_REV} ${MINER_BUILD_TIME_OPT} \
+        -DENABLE_SV2=ON \
         -DBOARD_DESC=${BOARD_DESC} ${EXTRA_OECMAKE}
     cmake --build ${B} -j${BB_NUMBER_THREADS}
 }

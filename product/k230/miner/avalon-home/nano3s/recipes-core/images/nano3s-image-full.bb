@@ -32,8 +32,10 @@ IMAGE_INSTALL += " rtl8723d-bt-fw "
 IMAGE_INSTALL += " tzdata-core tzdata-misc tzdata-africa tzdata-americas "
 IMAGE_INSTALL += " tzdata-antarctica tzdata-arctic tzdata-asia tzdata-atlantic "
 IMAGE_INSTALL += " tzdata-australia tzdata-europe tzdata-pacific "
-# System bus for bluetoothd and the BLE client, listed for the image manifest.
+# System bus for bluetoothd, avahi-daemon and the BLE client, listed for the image manifest.
 IMAGE_INSTALL += " dbus "
+# mDNS (.local) name resolution for local pools (e.g. umbrel.local) and local discovery.
+IMAGE_INSTALL += " avahi-daemon libnss-mdns "
 
 # Slimming for the 48 MiB rootfs_a; the deb backend honours PACKAGE_EXCLUDE, not
 # BAD_RECOMMENDATIONS.

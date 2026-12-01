@@ -25,8 +25,11 @@ pools take effect and checks on TCP :4028 that they mine.
 Pool file: one pool per line, at most 3; line n goes into slot n-1. '#' starts a comment.
     <url> <worker> [<password>]
     stratum+tcp://pool.example.com:3333 acct.001 x
+    umbrel.local:2018 acct.001 x
+    stratum2+tcp://thepool.com:34254/<base58_authority_key> acct.001 x
 A line without a password takes $MMPOOL_POOL_PASS. No field may be empty or hold a space, ',',
-'"', '|', '\' or a control character; <url> ends in :<port>; at most 256/128/128 bytes.
+'"', '|', '\' or a control character; <url> is [stratum+tcp://]<host>:<port> or
+stratum2+tcp://<host>:<port>/<authority_key>; at most 256/128/128 bytes.
 
 Hosts file (--hosts): one IP or host name per line, '#' starts a comment.
 
@@ -184,13 +187,28 @@ check_field()
 
 check_url()
 {
-    local re='^([A-Za-z][A-Za-z0-9+.-]*://)?(.+):([0-9]{1,5})$'
+    local sv1_re='^(stratum\+tcp://)?(\[[^]]+\]|[^:/]+):([0-9]{1,5})(#xnsub)?$'
+    local sv2_re='^(stratum2?\+tcp://)?(\[[^]]+\]|[^:/]+):([0-9]{1,5})/([1-9A-HJ-NP-Za-km-z]{40,63})$'
 
     check_field url "$1" 256 || return 1
-    if ! [[ $1 =~ $re ]] || [ $((10#${BASH_REMATCH[3]})) -lt 1 ] ||
+    if [[ $1 =~ $sv2_re ]]
+    then
+        if [ $((10#${BASH_REMATCH[3]})) -lt 1 ] || [ $((10#${BASH_REMATCH[3]})) -gt 65535 ]
+        then
+            echo "sv2 url port must be 1..65535"
+            return 1
+        fi
+        return 0
+    fi
+    if [[ $1 == stratum2+tcp://* ]]
+    then
+        echo "sv2 url must be [stratum2+tcp://]<host>:<port>/<base58_authority_key>"
+        return 1
+    fi
+    if ! [[ $1 =~ $sv1_re ]] || [ $((10#${BASH_REMATCH[3]})) -lt 1 ] ||
         [ $((10#${BASH_REMATCH[3]})) -gt 65535 ]
     then
-        echo "url is not [<scheme>://]<host>:<port> with a port 1..65535"
+        echo "url must be [stratum+tcp://]<host>:<port> or [stratum2+tcp://]<host>:<port>/<authority_key>"
         return 1
     fi
 }
@@ -209,6 +227,11 @@ read_config()
         [ -z "$rest" ] || die_usage "$f:$n: more than 3 fields"
         [ -n "$worker" ] || die_usage "$f:$n: no worker"
         pw=${pw:-$pool_pass_env}
+        if [ -z "$pw" ] && { [[ $url == stratum2+tcp://* ]] ||
+            { [[ $url != *://* || $url == stratum+tcp://* ]] && [[ $url == */* ]]; }; }
+        then
+            pw=x
+        fi
         [ -n "$pw" ] || die_usage "$f:$n: no password and \$MMPOOL_POOL_PASS is unset"
         err=$(check_url "$url") || die_usage "$f:$n: $err"
         err=$(check_field worker "$worker" 128) || die_usage "$f:$n: $err"

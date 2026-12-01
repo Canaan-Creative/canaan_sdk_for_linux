@@ -270,12 +270,26 @@ void pool_host(const char *url, char *out, size_t cap)
     const char *p = strstr(h, "://");
     if (p)
         h = p + 3;
+    if (h[0] == '[') {
+        const char *rb = strchr(h + 1, ']');
+        if (rb) {
+            size_t len = (size_t)(rb - (h + 1));
+            if (len >= cap)
+                len = cap ? cap - 1 : 0;
+            if (cap) {
+                memcpy(out, h + 1, len);
+                out[len] = '\0';
+            }
+            return;
+        }
+    }
     size_t n = 0;
     while (h[n] && h[n] != ':' && h[n] != '/' && n + 1 < cap) {
         out[n] = h[n];
         n++;
     }
-    out[n] = '\0';
+    if (cap)
+        out[n] = '\0';
 }
 
 size_t mc_api_pools(const mc_api_stats *s, char *buf, size_t cap)

@@ -90,6 +90,24 @@ RUN curl -fsSL --retry 8 --retry-all-errors --retry-delay 5 -o /tmp/node.tar.xz 
         "node-$NODE_VERSION-linux-x64/bin/node" \
     && rm -f /tmp/node.tar.xz
 
+ARG RUST_VERSION=1.84.0
+ARG RUST_SHA256=73aca7e08720b7bf28beee8f2370c6aef961aa87e9674989f5ce62ec2f95dcfd
+ARG RUST_STD_RV64_SHA256=451580f9cdc47eef4efb0986b1960a8f9c4fb0959f81b77eb6292e6bcff9fc64
+RUN curl -fsSL --retry 8 --retry-all-errors --retry-delay 5 -o /tmp/rust.tar.xz \
+        "https://static.rust-lang.org/dist/rust-$RUST_VERSION-x86_64-unknown-linux-gnu.tar.xz" \
+    && echo "$RUST_SHA256  /tmp/rust.tar.xz" | sha256sum -c - \
+    && curl -fsSL --retry 8 --retry-all-errors --retry-delay 5 -o /tmp/rust-std-rv64.tar.xz \
+        "https://static.rust-lang.org/dist/rust-std-$RUST_VERSION-riscv64gc-unknown-linux-gnu.tar.xz" \
+    && echo "$RUST_STD_RV64_SHA256  /tmp/rust-std-rv64.tar.xz" | sha256sum -c - \
+    && mkdir -p /tmp/rust-install \
+    && tar -xJf /tmp/rust.tar.xz -C /tmp/rust-install \
+    && "/tmp/rust-install/rust-$RUST_VERSION-x86_64-unknown-linux-gnu/install.sh" \
+        --prefix=/usr/local --without=rust-docs \
+    && tar -xJf /tmp/rust-std-rv64.tar.xz -C /tmp/rust-install \
+    && "/tmp/rust-install/rust-std-$RUST_VERSION-riscv64gc-unknown-linux-gnu/install.sh" \
+        --prefix=/usr/local \
+    && rm -rf /tmp/rust.tar.xz /tmp/rust-std-rv64.tar.xz /tmp/rust-install
+
 # XuanTie clang links libtinfo.so.5; libtinfo.so.6 is ABI-compatible.
 RUN ln -sf /lib/x86_64-linux-gnu/libtinfo.so.6 /lib/x86_64-linux-gnu/libtinfo.so.5
 

@@ -200,3 +200,11 @@ OpenEmbedded metadata
   Copyright (c) the respective OpenEmbedded and layer contributors
   License: MIT for metadata and GPL-2.0-only for other files, unless stated
   otherwise in the file (LICENSE in openembedded-core)
+
+sv2-ffi 0.1.0
+  https://github.com/stratum-mining/sv2-ffi
+  (commit 3ac5f2af025395b0d3d6af621e34121d9e009f2c), fetched at build time by
+  product/k230/common/recipes-support/sv2-ffi/sv2-ffi_0.1.bb, wrapping the
+  Stratum V2 Reference Implementation crates (stratum-mining/stratum v1.13.0)
+  Copyright (c) the Stratum V2 Reference Implementation and sv2-ffi contributors
+  License: MIT OR Apache-2.0 (LICENSE-MIT and LICENSE-APACHE in the sv2-ffi tree)

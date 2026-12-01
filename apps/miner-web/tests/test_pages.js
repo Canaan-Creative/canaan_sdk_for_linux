@@ -175,14 +175,89 @@ const flush = async () => {
         assert.equal(p.calls.length, 0);
         assert(p.alerts.at(-1).includes('not supported'));
     }
-    for (const bad of ['http://pool:3333', 'pool:3333']) {
+    // Unsupported scheme
+    p.calls.length = 0;
+    p.form.pool1.value = 'http://pool:3333';
+    p.ctx.submit();
+    await flush();
+    assert.equal(p.calls.length, 0);
+    assert(p.alerts.at(-1).includes('Unsupported pool URL scheme'));
+
+    // Bare local/LAN host:port and .local mDNS hostnames are allowed
+    for (const ok of ['pool:3333', 'umbrel.local:2018', '192.168.1.50:3333',
+                      'stratum+tcp://umbrel.local:2018', '[::1]:3333']) {
+        p.calls.length = 0;
+        p.form.pool1.value = ok;
+        p.form.worker1.value = 'w';
+        p.form.passwd1.value = 'x';
+        p.ctx.submit();
+        await flush();
+        assert.equal(p.calls.length, 1, 'expected accepted: ' + ok);
+    }
+
+    // Missing port is rejected
+    p.calls.length = 0;
+    p.form.pool1.value = 'umbrel.local';
+    p.ctx.submit();
+    await flush();
+    assert.equal(p.calls.length, 0);
+    assert(p.alerts.at(-1).includes('host:port'));
+
+    // Stratum V2 without authority key or with invalid authority key is rejected with clear alert
+    for (const bad of ['stratum2+tcp://thepool.com:34254',
+                       'stratum2+tcp://thepool.com:34254/',
+                       'stratum.ckpool.org:3336/',
+                       'stratum+tcp://stratum.ckpool.org:3336/']) {
         p.calls.length = 0;
         p.form.pool1.value = bad;
         p.ctx.submit();
         await flush();
         assert.equal(p.calls.length, 0);
-        assert.equal(p.alerts.at(-1), 'Pool address must start with stratum+tcp://');
+        assert(p.alerts.at(-1).includes('authority key'));
     }
+    for (const bad of ['stratum2+tcp://thepool.com:34254/shortkey',
+                       'stratum.ckpool.org:3336/shortkey',
+                       'stratum+tcp://stratum.ckpool.org:3336/shortkey',
+                       'stratum2+tcp://thepool.com:34254/0OIl' + '9'.repeat(46),
+                       // 1-character typo in an otherwise valid 51-char key (Base58Check mismatch)
+                       'stratum2+tcp://thepool.com:34254/9bXiEd8boQVhq7WddEcERUL5tyyJVFYdU8th3HfbNXK3Yw6GRXg']) {
+        p.calls.length = 0;
+        p.form.pool1.value = bad;
+        p.ctx.submit();
+        await flush();
+        assert.equal(p.calls.length, 0);
+        assert(p.alerts.at(-1).includes('Invalid Stratum V2 authority key'));
+    }
+
+    // Valid Stratum V2 URL with copy-paste whitespace is trimmed and accepted (blank password -> "x")
+    const sv2Url = 'stratum2+tcp://thepool.com:34254/9bXiEd8boQVhq7WddEcERUL5tyyJVFYdU8th3HfbNXK3Yw6GRXh';
+    p.calls.length = 0;
+    p.form.pool1.value = '  ' + sv2Url + '  ';
+    p.form.worker1.value = ' bc1qworker ';
+    p.form.passwd1.value = '';
+    p.ctx.submit();
+    await flush();
+    assert.equal(p.calls.length, 1);
+    assert.equal(p.form.pool1.value, sv2Url);
+    assert.equal(p.form.worker1.value, 'bc1qworker');
+    assert(p.calls[0].options.body.includes('passwd1=x'));
+
+    // Valid local .local Stratum V2 URL, plus relaxed host:port/<key> and stratum+tcp://host:port/<key>
+    for (const okSv2 of [
+        'stratum2+tcp://umbrel.local:34254/9bXiEd8boQVhq7WddEcERUL5tyyJVFYdU8th3HfbNXK3Yw6GRXh',
+        'stratum.ckpool.org:3336/9anrRNhBh7869XtNnFcCuGBRZP51E635qGbu457J5kHdszhfRc3',
+        'stratum+tcp://stratum.ckpool.org:3336/9anrRNhBh7869XtNnFcCuGBRZP51E635qGbu457J5kHdszhfRc3'
+    ]) {
+        p.calls.length = 0;
+        p.form.pool1.value = okSv2;
+        p.form.passwd1.value = '';
+        p.ctx.submit();
+        await flush();
+        assert.equal(p.calls.length, 1, 'expected relaxed SV2 accepted: ' + okSv2);
+        assert(p.calls[0].options.body.includes('passwd1=x'));
+    }
+
+    p.form.passwd1.value = 'x';
     p.calls.length = 0;
     p.form.pool1.value = 'stratum+tcp://pool:3333';
     p.calls.length = 0;
@@ -190,7 +265,7 @@ const flush = async () => {
     p.ctx.submit();
     assert.equal(p.calls.length, 0);
     assert(p.alerts.some(x => x.includes('128 bytes')));
-    const url256 = 'stratum+tcp://' + 'h'.repeat(256 - 'stratum+tcp://'.length);
+    const url256 = 'stratum+tcp://' + 'h'.repeat(256 - 'stratum+tcp://'.length - 5) + ':3333';
     p.form.worker1.value = 'w';
     p.form.pool1.value = url256;
     p.ctx.submit();
